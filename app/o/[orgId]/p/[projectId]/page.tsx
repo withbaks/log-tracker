@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { InboxIcon } from "lucide-react";
+import { ErrorBanner } from "@/components/error-banner";
 import { LogDetail } from "@/components/log-detail";
 import { LogFiltersForm } from "@/components/log-filters";
 import { LogList, LogListSkeleton } from "@/components/log-list";
+import { PageHeader } from "@/components/layout/page-header";
 import { SetupSnippet } from "@/components/setup-snippet";
-import { StatusPill } from "@/components/status-pill";
-import { useWorkspaceSession } from "@/components/workspace-shell";
-import { ApiError, getLog, getWorkspaceStats, listLogs, sendTestLog } from "@/lib/api";
-import { rangeToFrom } from "@/lib/time";
-import type { LogEntry, LogFilters, WorkspaceStats } from "@/lib/types";
+import { StatusPill, formatStatusLabel } from "@/components/status-pill";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { useCurrentProject, useOrgSession } from "@/components/org-shell";
+import { ApiError, getLog, getProjectStats, listLogs, sendTestLog } from "@/lib/api";
+import { formatRelative, rangeToFrom } from "@/lib/time";
+import type { LogEntry, LogFilters, ProjectStats } from "@/lib/types";
 
 const EMPTY_FILTERS: LogFilters = {
   q: "",
@@ -19,10 +24,11 @@ const EMPTY_FILTERS: LogFilters = {
 };
 
 export default function DashboardPage() {
-  const session = useWorkspaceSession();
+  const session = useOrgSession();
+  const project = useCurrentProject();
   const [filters, setFilters] = useState<LogFilters>(EMPTY_FILTERS);
   const [debouncedQ, setDebouncedQ] = useState("");
-  const [stats, setStats] = useState<WorkspaceStats | null>(null);
+  const [stats, setStats] = useState<ProjectStats | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogEntry | null>(null);
@@ -46,21 +52,29 @@ export default function DashboardPage() {
     [debouncedQ, filters.level, filters.service, filters.range],
   );
 
+  const projectId = project?.projectId;
   const refresh = useCallback(
     async (silent = false) => {
+      if (!projectId) {
+        return;
+      }
       if (!silent) {
         setLoading(true);
       }
       try {
         const [nextStats, nextLogs] = await Promise.all([
-          getWorkspaceStats(session.workspaceId, session.dashboardToken),
-          listLogs(session.workspaceId, session.dashboardToken, query),
+          getProjectStats(session.organizationId, projectId, session.dashboardToken),
+          listLogs(session.organizationId, projectId, session.dashboardToken, query),
         ]);
         setStats(nextStats);
         setLogs(nextLogs.items);
         setNextCursor(nextLogs.nextCursor);
         setError(null);
       } catch (caught) {
+        const rateLimited = caught instanceof ApiError && caught.status === 429;
+        if (rateLimited) {
+          return;
+        }
         setError(
           caught instanceof ApiError ? caught.message : "Could not load logs.",
         );
@@ -68,7 +82,7 @@ export default function DashboardPage() {
         setLoading(false);
       }
     },
-    [query, session.dashboardToken, session.workspaceId],
+    [projectId, query, session.dashboardToken, session.organizationId],
   );
 
   useEffect(() => {
@@ -85,7 +99,7 @@ export default function DashboardPage() {
       if (document.visibilityState === "visible") {
         void refresh(true);
       }
-    }, 4000);
+    }, 8000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(timer);
@@ -93,16 +107,25 @@ export default function DashboardPage() {
     };
   }, [refresh]);
 
+  if (!project) {
+    return <ErrorBanner message="This project is not in the current team." />;
+  }
+
   async function loadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || !project) {
       return;
     }
     setLoadingMore(true);
     try {
-      const page = await listLogs(session.workspaceId, session.dashboardToken, {
-        ...query,
-        cursor: nextCursor,
-      });
+      const page = await listLogs(
+        session.organizationId,
+        project.projectId,
+        session.dashboardToken,
+        {
+          ...query,
+          cursor: nextCursor,
+        },
+      );
       setLogs((current) => [...current, ...page.items]);
       setNextCursor(page.nextCursor);
     } catch (caught) {
@@ -113,9 +136,17 @@ export default function DashboardPage() {
   }
 
   async function openLog(log: LogEntry) {
+    if (!project) {
+      return;
+    }
     setSelected(log);
     try {
-      const full = await getLog(session.workspaceId, session.dashboardToken, log.id);
+      const full = await getLog(
+        session.organizationId,
+        project.projectId,
+        session.dashboardToken,
+        log.id,
+      );
       setSelected(full);
     } catch {
       setSelected(log);
@@ -123,13 +154,13 @@ export default function DashboardPage() {
   }
 
   async function sendSample() {
-    if (!session.apiKey) {
+    if (!project?.apiKey) {
       setTestState("The API key is not stored in this browser. Copy it from settings after rotating.");
       return;
     }
     setTestState("Sending test log...");
     try {
-      await sendTestLog(session.ingestUrl, session.apiKey);
+      await sendTestLog(project.ingestUrl, project.apiKey);
       setTestState("Test log sent.");
       await refresh(true);
     } catch (caught) {
@@ -139,47 +170,47 @@ export default function DashboardPage() {
 
   const empty = !loading && logs.length === 0 && !error;
   const hasStoredLogs = (stats?.logCount ?? 0) > 0;
+  const statusLabel = stats
+    ? stats.lastReceivedAt
+      ? `${formatStatusLabel(stats.status)} · ${formatRelative(stats.lastReceivedAt)}`
+      : formatStatusLabel(stats.status)
+    : "";
 
   return (
-    <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-stone-50">Logs</h1>
-          <p className="text-sm text-stone-400">
-            {stats ? `${stats.logCount} stored` : "Loading workspace status"}
-          </p>
-        </div>
-        {stats ? (
-          <StatusPill status={stats.status} lastReceivedAt={stats.lastReceivedAt} />
-        ) : (
-          <div className="h-7 w-40 animate-pulse rounded-full bg-stone-800" />
-        )}
-      </div>
-
-      <LogFiltersForm
-        filters={filters}
-        services={stats?.services ?? []}
-        onChange={setFilters}
+    <div className="animate-rise">
+      <PageHeader
+        title="Logs"
+        actions={
+          stats ? (
+            <StatusPill status={stats.status} label={statusLabel} />
+          ) : (
+            <div className="h-6 w-36 animate-pulse rounded-md bg-secondary" />
+          )
+        }
       />
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-stone-800 bg-stone-950/70">
+      <div className="mt-1">
+        <LogFiltersForm
+          filters={filters}
+          services={stats?.services ?? []}
+          onChange={setFilters}
+        />
+      </div>
+
+      <div className="mt-4">
         {error ? (
-          <div className="px-5 py-12 text-center">
-            <p className="text-sm text-rose-200">{error}</p>
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              className="mt-4 rounded-md bg-lime-300 px-3 py-1.5 text-sm font-semibold text-stone-950"
-            >
+          <div className="py-8">
+            <ErrorBanner message={error} />
+            <Button type="button" size="sm" className="mt-4" onClick={() => void refresh()}>
               Try again
-            </button>
+            </Button>
           </div>
         ) : loading ? (
           <LogListSkeleton />
         ) : empty ? (
-          <EmptyState
-            ingestUrl={session.ingestUrl}
-            apiKey={session.apiKey}
+          <LogsEmpty
+            ingestUrl={project.ingestUrl}
+            apiKey={project.apiKey}
             hasFilters={hasStoredLogs}
             testState={testState}
             onSendTest={() => void sendSample()}
@@ -188,15 +219,16 @@ export default function DashboardPage() {
           <>
             <LogList logs={logs} selectedId={selected?.id ?? null} onSelect={(log) => void openLog(log)} />
             {nextCursor ? (
-              <div className="border-t border-stone-800 p-3 text-center">
-                <button
+              <div className="py-3 text-center">
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => void loadMore()}
                   disabled={loadingMore}
-                  className="text-sm text-lime-300 hover:text-lime-200 disabled:opacity-60"
                 >
                   {loadingMore ? "Loading..." : "Load older logs"}
-                </button>
+                </Button>
               </div>
             ) : null}
           </>
@@ -207,7 +239,7 @@ export default function DashboardPage() {
   );
 }
 
-function EmptyState({
+function LogsEmpty({
   ingestUrl,
   apiKey,
   hasFilters,
@@ -222,32 +254,31 @@ function EmptyState({
 }) {
   if (hasFilters) {
     return (
-      <div className="px-5 py-16 text-center">
-        <h2 className="text-base font-medium text-stone-100">No logs match these filters</h2>
-        <p className="mt-2 text-sm text-stone-400">Try a different search, severity, service, or time range.</p>
-      </div>
+      <EmptyState
+        icon={InboxIcon}
+        title="No logs match these filters"
+        description="Try a different search, severity, service, or time range."
+      />
     );
   }
 
   return (
-    <div className="px-5 py-10">
-      <h2 className="text-lg font-medium text-stone-50">Waiting for the first log</h2>
-      <p className="mt-2 max-w-xl text-sm leading-6 text-stone-400">
-        Add this snippet to your app or server. New entries show up here as soon as they are ingested.
-      </p>
-      <div className="mt-5">
-        <SetupSnippet ingestUrl={ingestUrl} apiKey={apiKey} />
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={onSendTest}
-          className="rounded-md bg-lime-300 px-3 py-1.5 text-sm font-semibold text-stone-950 hover:bg-lime-200"
-        >
+    <EmptyState
+      icon={InboxIcon}
+      title="Waiting for the first log"
+      description="Add this snippet to your app. New entries show up here as they arrive."
+      actions={
+        <Button type="button" size="sm" variant="outline" onClick={onSendTest}>
           Send a test log
-        </button>
-        {testState ? <p className="text-sm text-stone-400">{testState}</p> : null}
+        </Button>
+      }
+    >
+      <div className="mt-5 w-full max-w-2xl text-left">
+        <SetupSnippet ingestUrl={ingestUrl} apiKey={apiKey} />
+        {testState ? (
+          <p className="mt-3 text-center text-sm text-muted-foreground">{testState}</p>
+        ) : null}
       </div>
-    </div>
+    </EmptyState>
   );
 }

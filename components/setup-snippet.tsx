@@ -1,10 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { curlSnippet, fetchSnippet } from "@/lib/snippet";
+import { cn } from "cn";
+import {
+  SNIPPET_LANGUAGES,
+  getSnippet,
+  isSnippetLanguage,
+  type SnippetLanguage,
+} from "@/lib/snippet";
 
-type SnippetTab = "node" | "curl";
+const STORAGE_KEY = "logtrail.snippetLanguage";
 
 export function SetupSnippet({
   ingestUrl,
@@ -13,50 +19,57 @@ export function SetupSnippet({
   ingestUrl: string;
   apiKey?: string;
 }) {
-  const [tab, setTab] = useState<SnippetTab>("node");
+  const [language, setLanguage] = useState<SnippetLanguage>("javascript");
   const key = apiKey || "YOUR_API_KEY";
-  const snippet = tab === "node" ? fetchSnippet(ingestUrl, key) : curlSnippet(ingestUrl, key);
+  const snippet = getSnippet(language, ingestUrl, key);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored && isSnippetLanguage(stored)) {
+        setLanguage(stored);
+      }
+    } catch {
+      return;
+    }
+  }, []);
+
+  function selectLanguage(next: SnippetLanguage) {
+    setLanguage(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      return;
+    }
+  }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-stone-800 bg-stone-950">
-      <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-3 py-2">
-        <div className="flex gap-1">
-          <TabButton active={tab === "node"} onClick={() => setTab("node")}>
-            Node
-          </TabButton>
-          <TabButton active={tab === "curl"} onClick={() => setTab("curl")}>
-            curl
-          </TabButton>
+    <div className="glass-panel overflow-hidden rounded-xl">
+      <div className="flex items-start justify-between gap-3 border-b border-hairline bg-well/50 px-3 py-2">
+        <div className="flex min-w-0 flex-wrap gap-1" role="tablist" aria-label="Setup language">
+          {SNIPPET_LANGUAGES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={language === item.id}
+              onClick={() => selectLanguage(item.id)}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium",
+                language === item.id
+                  ? "bg-card text-foreground ring-1 ring-hairline"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
         <CopyButton value={snippet} label="Copy snippet" />
       </div>
-      <pre className="overflow-x-auto p-4 font-mono text-[12px] leading-6 text-lime-100/90">
+      <pre className="overflow-x-auto bg-well/30 p-4 font-mono text-[12px] leading-6 text-foreground">
         {snippet}
       </pre>
     </div>
-  );
-}
-
-function TabButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-        active
-          ? "bg-stone-800 text-stone-50"
-          : "text-stone-400 hover:bg-stone-900 hover:text-stone-200"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

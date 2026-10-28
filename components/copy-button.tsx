@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
-type CopyButtonProps = {
+export function CopyButton({
+  value,
+  label = "Copy",
+  className,
+}: {
   value: string;
   label?: string;
   className?: string;
-};
-
-export function CopyButton({ value, label = "Copy", className }: CopyButtonProps) {
+}) {
   const [copied, setCopied] = useState(false);
 
   async function onCopy() {
@@ -18,15 +21,14 @@ export function CopyButton({ value, label = "Copy", className }: CopyButtonProps
   }
 
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="xs"
       onClick={() => void onCopy()}
-      className={
-        className ??
-        "rounded-md bg-lime-300 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-lime-200"
-      }
+      className={className}
     >
       {copied ? "Copied" : label}
-    </button>
+    </Button>
   );
 }

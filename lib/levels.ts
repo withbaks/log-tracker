@@ -1,11 +1,11 @@
 import type { LogLevel } from "./types";
 
 const LEVEL_STYLES: Record<string, string> = {
-  debug: "text-stone-400 bg-stone-400/10 ring-stone-400/20",
-  info: "text-sky-300 bg-sky-300/10 ring-sky-300/20",
-  warn: "text-amber-300 bg-amber-300/10 ring-amber-300/20",
-  error: "text-rose-300 bg-rose-300/10 ring-rose-300/20",
-  fatal: "text-fuchsia-300 bg-fuchsia-300/10 ring-fuchsia-300/20",
+  debug: "bg-secondary text-muted-foreground",
+  info: "bg-status-good text-status-good-fg",
+  warn: "bg-status-warn text-status-warn-fg",
+  error: "bg-status-critical text-status-critical-fg",
+  fatal: "bg-status-serious text-status-serious-fg",
 };
 
 export function levelClassName(level: string): string {

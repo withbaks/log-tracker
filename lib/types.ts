@@ -4,8 +4,30 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 
 export type IngestStatus = "waiting" | "idle" | "live";
 
-export type Workspace = {
+export type OrgRole = "owner" | "member";
+
+export type OrgMember = {
+  userId: string;
+  email: string;
+  name: string;
+  role: OrgRole;
+};
+
+export type OrgInvite = {
   id: string;
+  email: string;
+  createdAt: string;
+};
+
+export type ProjectMember = {
+  userId: string;
+  email: string;
+  name: string;
+};
+
+export type Project = {
+  id: string;
+  organizationId: string;
   name: string;
   ingestUrl: string;
   apiKeyPrefix: string;
@@ -13,15 +35,60 @@ export type Workspace = {
   logCount: number;
   createdAt: string;
   apiKey?: string;
-  dashboardToken?: string;
+  members?: ProjectMember[];
 };
 
-export type WorkspaceStats = {
+export type Organization = {
+  id: string;
+  name: string;
+  accessKeyPrefix: string;
+  createdAt: string;
+  role: OrgRole;
+  projects: Project[];
+  members: OrgMember[];
+  invites: OrgInvite[];
+  accessKey?: string;
+};
+
+export type OrganizationSummary = {
+  id: string;
+  name: string;
+  role: OrgRole;
+  createdAt: string;
+};
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  token?: string;
+  organizations?: OrganizationSummary[];
+};
+
+export type LevelCounts = {
+  debug: number;
+  info: number;
+  warn: number;
+  error: number;
+  fatal: number;
+};
+
+export type HourBucket = {
+  at: string;
+  count: number;
+  errors: number;
+};
+
+export type ProjectStats = {
   logCount: number;
   lastLogAt: string | null;
   lastReceivedAt: string | null;
   status: IngestStatus;
   services: string[];
+  levels?: LevelCounts;
+  last24h?: number;
+  last24hErrors?: number;
+  hours?: HourBucket[];
 };
 
 export type LogEntry = {

@@ -1,35 +1,170 @@
-import { formatRelative } from "@/lib/time";
-import type { IngestStatus } from "@/lib/types";
+"use client";
 
-const LABELS: Record<IngestStatus, string> = {
-  live: "Logs arriving",
-  idle: "Idle",
-  waiting: "Waiting for logs",
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  CircleDashed,
+  Loader2,
+  XCircle,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "cn";
+
+export type StatusTone = "good" | "warn" | "serious" | "critical" | "neutral";
+
+type StatusPillProps = {
+  status: string;
+  label?: string;
+  tone?: StatusTone;
+  className?: string;
+  spinning?: boolean;
 };
+
+/** Quiet solid chrome; tone lives on the icon only. */
+const PILL_BASE =
+  "bg-secondary text-muted-foreground ring-1 ring-hairline/70";
+
+const TONE_ICON: Record<StatusTone, string> = {
+  good: "text-status-good-fg",
+  warn: "text-status-warn-fg",
+  serious: "text-status-serious-fg",
+  critical: "text-status-critical-fg",
+  neutral: "text-muted-foreground",
+};
+
+function normalizeStatus(status: string): string {
+  return status.trim().toLowerCase().replace(/[\s_]+/g, "-");
+}
+
+export function resolveStatusTone(status: string): StatusTone {
+  const s = normalizeStatus(status);
+  if (
+    [
+      "running",
+      "healthy",
+      "ok",
+      "ready",
+      "connected",
+      "succeeded",
+      "success",
+      "live",
+      "active",
+      "done",
+      "available",
+    ].includes(s)
+  ) {
+    return "good";
+  }
+  if (
+    [
+      "failed",
+      "error",
+      "critical",
+      "down",
+      "crashed",
+      "unreachable",
+    ].includes(s)
+  ) {
+    return "critical";
+  }
+  if (
+    [
+      "not-connected",
+      "disconnected",
+      "offline",
+      "unavailable",
+      "stopped",
+      "degraded",
+      "missing",
+    ].includes(s)
+  ) {
+    return "serious";
+  }
+  if (
+    [
+      "building",
+      "deploying",
+      "queued",
+      "pulling",
+      "starting",
+      "rolling",
+      "pending",
+      "progress",
+      "warning",
+      "warn",
+      "collecting",
+      "waiting",
+    ].includes(s)
+  ) {
+    return "warn";
+  }
+  return "neutral";
+}
+
+function resolveIcon(
+  status: string,
+  tone: StatusTone,
+): { Icon: LucideIcon; spin: boolean } {
+  const s = normalizeStatus(status);
+  if (
+    [
+      "building",
+      "deploying",
+      "queued",
+      "pulling",
+      "starting",
+      "rolling",
+      "pending",
+      "progress",
+      "collecting",
+      "waiting",
+    ].includes(s)
+  ) {
+    return { Icon: Loader2, spin: true };
+  }
+  if (tone === "good") return { Icon: CheckCircle2, spin: false };
+  if (tone === "critical") return { Icon: XCircle, spin: false };
+  if (tone === "serious") return { Icon: AlertCircle, spin: false };
+  if (tone === "warn") return { Icon: AlertTriangle, spin: false };
+  return { Icon: CircleDashed, spin: false };
+}
+
+export function formatStatusLabel(status: string): string {
+  const s = normalizeStatus(status);
+  if (!s) return "unknown";
+  return s.replace(/-/g, " ");
+}
 
 export function StatusPill({
   status,
-  lastReceivedAt,
-}: {
-  status: IngestStatus;
-  lastReceivedAt: string | null;
-}) {
-  const color =
-    status === "live"
-      ? "bg-lime-300/15 text-lime-300 ring-lime-300/30"
-      : status === "idle"
-        ? "bg-amber-300/10 text-amber-200 ring-amber-300/20"
-        : "bg-stone-500/10 text-stone-300 ring-stone-500/20";
+  label,
+  tone,
+  className,
+  spinning,
+}: StatusPillProps) {
+  const resolvedTone = tone ?? resolveStatusTone(status);
+  const display = label ?? formatStatusLabel(status);
+  const { Icon, spin } = resolveIcon(status, resolvedTone);
+  const shouldSpin = spinning ?? spin;
 
   return (
-    <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs ring-1 ${color}`}>
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "animate-pulse bg-lime-300" : "bg-current"}`}
+    <span
+      className={cn(
+        "inline-flex h-6 w-fit max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium capitalize",
+        PILL_BASE,
+        className,
+      )}
+    >
+      <Icon
+        className={cn(
+          "size-3.5 shrink-0",
+          TONE_ICON[resolvedTone],
+          shouldSpin && "motion-safe:animate-spin",
+        )}
+        aria-hidden
       />
-      <span>{LABELS[status]}</span>
-      {lastReceivedAt ? (
-        <span className="text-current/70">Last {formatRelative(lastReceivedAt)}</span>
-      ) : null}
-    </div>
+      <span className="truncate text-foreground/80">{display}</span>
+    </span>
   );
 }

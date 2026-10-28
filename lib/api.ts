@@ -1,9 +1,12 @@
 import type {
   ApiErrorBody,
+  AuthUser,
   LogEntry,
   LogListResponse,
-  Workspace,
-  WorkspaceStats,
+  Organization,
+  OrganizationSummary,
+  Project,
+  ProjectStats,
 } from "./types";
 
 const API_URL = (
@@ -74,58 +77,201 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!response.ok) {
     const body = (data ?? {}) as ApiErrorBody;
-    throw new ApiError(
-      response.status,
-      typeof body.error === "string" ? body.error : "request_failed",
-      typeof body.message === "string" ? body.message : "Request failed.",
-    );
+    const code = typeof body.error === "string" ? body.error : "request_failed";
+    const raw = typeof body.message === "string" ? body.message : "Request failed.";
+    throw new ApiError(response.status, code, friendlyApiMessage(response.status, code, raw));
   }
 
   return data as T;
 }
 
-export function createWorkspace(name: string) {
-  return request<Workspace>("/workspaces", {
+function friendlyApiMessage(status: number, code: string, message: string): string {
+  if (status === 429 || code === "rate_limited" || /throttler|too many requests/i.test(message)) {
+    return "Too many refreshes. Wait a moment and try again.";
+  }
+  return message;
+}
+
+export function registerAccount(name: string, email: string, password: string) {
+  return request<AuthUser>("/auth/register", {
     method: "POST",
+    body: { name, email, password },
+  });
+}
+
+export function loginAccount(email: string, password: string) {
+  return request<AuthUser>("/auth/login", {
+    method: "POST",
+    body: { email, password },
+  });
+}
+
+export function getMe(token: string) {
+  return request<AuthUser>("/auth/me", { token });
+}
+
+export function createOrganization(token: string, name: string) {
+  return request<Organization>("/organizations", {
+    method: "POST",
+    token,
     body: { name },
   });
 }
 
-export function openWorkspace(workspaceId: string, apiKey: string) {
-  return request<Workspace>("/workspaces/open", {
+export function listOrganizations(token: string) {
+  return request<OrganizationSummary[]>("/organizations", { token });
+}
+
+export function joinOrganization(
+  token: string,
+  organizationId: string,
+  accessKey: string,
+) {
+  return request<Organization>("/organizations/join", {
     method: "POST",
-    body: { workspaceId, apiKey },
+    token,
+    body: { organizationId, accessKey },
   });
 }
 
-export function getWorkspace(workspaceId: string, token: string) {
-  return request<Workspace>(`/workspaces/${workspaceId}`, { token });
+export function getOrganization(organizationId: string, token: string) {
+  return request<Organization>(`/organizations/${organizationId}`, { token });
 }
 
-export function getWorkspaceStats(workspaceId: string, token: string) {
-  return request<WorkspaceStats>(`/workspaces/${workspaceId}/stats`, { token });
-}
-
-export function rotateWorkspaceKey(workspaceId: string, token: string) {
-  return request<Workspace>(`/workspaces/${workspaceId}/rotate-key`, {
+export function rotateOrganizationKey(organizationId: string, token: string) {
+  return request<Organization>(`/organizations/${organizationId}/rotate-key`, {
     method: "POST",
     token,
   });
+}
+
+export function inviteOrganizationMember(
+  organizationId: string,
+  token: string,
+  email: string,
+) {
+  return request<Organization>(`/organizations/${organizationId}/invites`, {
+    method: "POST",
+    token,
+    body: { email },
+  });
+}
+
+export function removeOrganizationInvite(
+  organizationId: string,
+  token: string,
+  inviteId: string,
+) {
+  return request<Organization>(
+    `/organizations/${organizationId}/invites/${inviteId}`,
+    { method: "DELETE", token },
+  );
+}
+
+export function removeOrganizationMember(
+  organizationId: string,
+  token: string,
+  userId: string,
+) {
+  return request<Organization>(
+    `/organizations/${organizationId}/members/${userId}`,
+    { method: "DELETE", token },
+  );
+}
+
+export function createProject(organizationId: string, token: string, name: string) {
+  return request<Project>(`/organizations/${organizationId}/projects`, {
+    method: "POST",
+    token,
+    body: { name },
+  });
+}
+
+export function getProject(organizationId: string, projectId: string, token: string) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}`,
+    { token },
+  );
+}
+
+export function getProjectStats(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<ProjectStats>(
+    `/organizations/${organizationId}/projects/${projectId}/stats`,
+    { token },
+  );
+}
+
+export function rotateProjectKey(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/rotate-key`,
+    {
+      method: "POST",
+      token,
+    },
+  );
+}
+
+export function assignProjectMember(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  userId: string,
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/members`,
+    {
+      method: "POST",
+      token,
+      body: { userId },
+    },
+  );
+}
+
+export function removeProjectMember(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  userId: string,
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/members/${userId}`,
+    { method: "DELETE", token },
+  );
 }
 
 export function listLogs(
-  workspaceId: string,
+  organizationId: string,
+  projectId: string,
   token: string,
   query: Record<string, string | undefined>,
 ) {
-  return request<LogListResponse>(`/workspaces/${workspaceId}/logs`, {
-    token,
-    query,
-  });
+  return request<LogListResponse>(
+    `/organizations/${organizationId}/projects/${projectId}/logs`,
+    {
+      token,
+      query,
+    },
+  );
 }
 
-export function getLog(workspaceId: string, token: string, logId: string) {
-  return request<LogEntry>(`/workspaces/${workspaceId}/logs/${logId}`, { token });
+export function getLog(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  logId: string,
+) {
+  return request<LogEntry>(
+    `/organizations/${organizationId}/projects/${projectId}/logs/${logId}`,
+    { token },
+  );
 }
 
 export function sendTestLog(ingestUrl: string, apiKey: string) {
@@ -134,8 +280,8 @@ export function sendTestLog(ingestUrl: string, apiKey: string) {
     apiKey,
     body: {
       level: "info",
-      message: "Test log from the Logtrail dashboard",
-      service: "logtrail",
+      message: "Test log from the ProdTruth dashboard",
+      service: "prodtruth",
       metadata: { source: "dashboard" },
     },
   });

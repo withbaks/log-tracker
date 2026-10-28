@@ -2,7 +2,9 @@
 
 import { LevelBadge } from "@/components/level-badge";
 import { formatClock } from "@/lib/time";
+import { serviceInitial, serviceMarkClass } from "@/lib/service-mark";
 import type { LogEntry } from "@/lib/types";
+import { cn } from "cn";
 
 export function LogList({
   logs,
@@ -14,53 +16,120 @@ export function LogList({
   onSelect: (log: LogEntry) => void;
 }) {
   return (
-    <ul className="divide-y divide-stone-800/80">
-      {logs.map((log) => {
-        const selected = log.id === selectedId;
-        return (
-          <li key={log.id}>
+    <section className="glass-panel overflow-hidden rounded-xl">
+      <div className="divide-y divide-hairline sm:hidden">
+        {logs.map((log) => {
+          const selected = log.id === selectedId;
+          return (
             <button
+              key={log.id}
               type="button"
               onClick={() => onSelect(log)}
-              className={`grid w-full grid-cols-[auto_minmax(0,1fr)] gap-3 px-3 py-3 text-left transition sm:grid-cols-[7.5rem_auto_5.5rem_minmax(0,1fr)] ${
-                selected ? "bg-lime-300/8" : "hover:bg-stone-900/80"
-              }`}
+              className={cn(
+                "w-full px-3 py-3 text-left",
+                selected ? "bg-highlight" : "hover:bg-secondary/70",
+              )}
             >
-              <span className="font-mono text-[11px] text-stone-500 sm:self-center">
-                {formatClock(log.timestamp)}
-              </span>
-              <span className="sm:self-center">
+              <div className="flex items-center gap-2">
                 <LevelBadge level={log.level} />
-              </span>
-              <span className="hidden truncate font-mono text-[11px] text-stone-400 sm:block sm:self-center">
-                {log.service}
-              </span>
-              <span className="col-span-2 min-w-0 sm:col-span-1">
-                <span className="block truncate font-mono text-sm text-stone-100">
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                   {log.message}
                 </span>
-                <span className="mt-1 block font-mono text-[11px] text-stone-500 sm:hidden">
+              </div>
+              <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+                <span className="font-mono">{formatClock(log.timestamp)}</span>
+                <span className="text-hairline-strong">·</span>
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <ServiceMark service={log.service} size="sm" />
                   {log.service}
                 </span>
-              </span>
+              </div>
             </button>
-          </li>
-        );
-      })}
-    </ul>
+          );
+        })}
+      </div>
+      <div className="hidden overflow-x-auto sm:block">
+        <table className="w-full min-w-[640px] text-left">
+          <thead>
+            <tr className="border-b border-hairline bg-well/50 text-[13px] text-muted-foreground">
+              <th className="w-[1%] whitespace-nowrap px-3 py-2.5 pr-8 font-medium">Time</th>
+              <th className="w-[1%] whitespace-nowrap py-2.5 pr-8 font-medium">Level</th>
+              <th className="w-[1%] whitespace-nowrap py-2.5 pr-8 font-medium">Service</th>
+              <th className="py-2.5 pr-3 font-medium">Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {logs.map((log) => {
+              const selected = log.id === selectedId;
+              return (
+                <tr
+                  key={log.id}
+                  onClick={() => onSelect(log)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelect(log);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  className={cn(
+                    "cursor-pointer border-b border-hairline text-sm last:border-b-0",
+                    selected ? "bg-highlight" : "hover:bg-secondary/70",
+                  )}
+                >
+                  <td className="px-3 py-2.5 pr-8 font-mono text-[13px] whitespace-nowrap text-muted-foreground">
+                    {formatClock(log.timestamp)}
+                  </td>
+                  <td className="py-2.5 pr-8">
+                    <LevelBadge level={log.level} />
+                  </td>
+                  <td className="py-2.5 pr-8">
+                    <span className="inline-flex items-center gap-2">
+                      <ServiceMark service={log.service} />
+                      <span className="text-sm text-foreground">{log.service}</span>
+                    </span>
+                  </td>
+                  <td className="max-w-0 truncate py-2.5 pr-3 text-sm text-foreground">
+                    {log.message}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function ServiceMark({ service, size = "md" }: { service: string; size?: "sm" | "md" }) {
+  return (
+    <span
+      className={cn(
+        "flex items-center justify-center rounded-md font-semibold",
+        size === "sm" ? "h-4 w-4 text-[9px]" : "h-5 w-5 text-[10px]",
+        serviceMarkClass(service),
+      )}
+    >
+      {serviceInitial(service)}
+    </span>
   );
 }
 
 export function LogListSkeleton() {
   return (
-    <div className="divide-y divide-stone-800/80">
-      {Array.from({ length: 8 }).map((_, index) => (
-        <div key={index} className="flex gap-3 px-3 py-3">
-          <div className="h-4 w-20 animate-pulse rounded bg-stone-800" />
-          <div className="h-4 w-12 animate-pulse rounded bg-stone-800" />
-          <div className="h-4 flex-1 animate-pulse rounded bg-stone-800" />
-        </div>
-      ))}
-    </div>
+    <section className="glass-panel overflow-hidden rounded-xl">
+      <div className="divide-y divide-hairline">
+        {Array.from({ length: 8 }).map((_, index) => (
+          <div key={index} className="flex gap-3 px-3 py-3">
+            <div className="h-4 w-24 animate-pulse rounded bg-secondary" />
+            <div className="h-4 w-14 animate-pulse rounded bg-secondary" />
+            <div className="h-4 w-20 animate-pulse rounded bg-secondary" />
+            <div className="h-4 flex-1 animate-pulse rounded bg-secondary" />
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
