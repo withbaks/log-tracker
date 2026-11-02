@@ -431,10 +431,10 @@ function LoginGate({
         <div className="relative">
           <p className="text-sm font-medium text-muted-foreground">ProdTruth</p>
           <h1 className="mt-6 max-w-sm text-4xl font-semibold tracking-tight text-foreground">
-            A quiet inbox for logs from your apps.
+            The simple companion for prod.
           </h1>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
-            Create a team, add a project, then watch JSON logs arrive over HTTP.
+            Watch health and logs, probe a URL you own, and get a ping when you are away.
           </p>
         </div>
         <p className="relative font-mono text-[11px] text-muted-foreground/80">

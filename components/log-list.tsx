@@ -1,6 +1,7 @@
 "use client";
 
 import { LevelBadge } from "@/components/level-badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatClock } from "@/lib/time";
 import { serviceInitial, serviceMarkClass } from "@/lib/service-mark";
 import type { LogEntry } from "@/lib/types";
@@ -120,13 +121,19 @@ function ServiceMark({ service, size = "md" }: { service: string; size?: "sm" | 
 export function LogListSkeleton() {
   return (
     <section className="glass-panel overflow-hidden rounded-xl">
+      <div className="hidden border-b border-hairline bg-well/50 px-3 py-2.5 sm:flex gap-8">
+        <Skeleton className="h-3.5 w-12" />
+        <Skeleton className="h-3.5 w-12" />
+        <Skeleton className="h-3.5 w-16" />
+        <Skeleton className="h-3.5 w-20" />
+      </div>
       <div className="divide-y divide-hairline">
         {Array.from({ length: 8 }).map((_, index) => (
-          <div key={index} className="flex gap-3 px-3 py-3">
-            <div className="h-4 w-24 animate-pulse rounded bg-secondary" />
-            <div className="h-4 w-14 animate-pulse rounded bg-secondary" />
-            <div className="h-4 w-20 animate-pulse rounded bg-secondary" />
-            <div className="h-4 flex-1 animate-pulse rounded bg-secondary" />
+          <div key={index} className="flex items-center gap-3 px-3 py-3">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-4 w-14" />
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 flex-1" />
           </div>
         ))}
       </div>

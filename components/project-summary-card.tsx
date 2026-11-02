@@ -1,6 +1,7 @@
 "use client";
 
 import { StatusPill } from "@/components/status-pill";
+import { formatMs } from "@/lib/alerts";
 import { formatCount, formatRelative } from "@/lib/time";
 import type { HourBucket, IngestStatus, LevelCounts, Project, ProjectStats } from "@/lib/types";
 import { cn } from "cn";
@@ -35,7 +36,16 @@ function projectHealth(project: Project, stats: ProjectStats | null): Health {
     return "waiting";
   }
   const ingest = stats?.status ?? ingestFromLast(last, count);
-  if (recentErrors > 0) {
+  if (recentErrors > 0 || (stats?.errorBurst?.last5m ?? 0) >= 5) {
+    return "issues";
+  }
+  if ((stats?.authFails?.last5m ?? 0) >= 10) {
+    return "issues";
+  }
+  if ((stats?.checks?.failing ?? 0) > 0) {
+    return "issues";
+  }
+  if (stats?.latency && stats.latency.samples >= 5 && stats.latency.p95 >= 1000) {
     return "issues";
   }
   if (ingest === "idle") {
@@ -133,10 +143,33 @@ export function ProjectSummaryCard({
           warn={last24hErrors > 0}
         />
       </div>
+      {stats?.latency || stats?.cpu || stats?.rssMb ? (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <Metric
+            label="p95"
+            value={stats.latency ? formatMs(stats.latency.p95) : "-"}
+            warn={Boolean(stats.latency && stats.latency.p95 >= 1000)}
+          />
+          <Metric
+            label="CPU"
+            value={stats.cpu ? `${Math.round(stats.cpu.latest)}%` : "-"}
+            warn={Boolean(stats.cpu && stats.cpu.latest >= 85)}
+          />
+          <Metric
+            label="RSS"
+            value={stats.rssMb ? `${Math.round(stats.rssMb.latest)} MB` : "-"}
+          />
+        </div>
+      ) : null}
       <p className="mt-3 text-[11px] text-muted-foreground">
         {serviceCount === 0
           ? "No services yet"
           : `${serviceCount} ${serviceCount === 1 ? "service" : "services"}`}
+        {stats?.checks && stats.checks.total > 0
+          ? stats.checks.failing > 0
+            ? ` · ${stats.checks.failing} ${stats.checks.failing === 1 ? "check" : "checks"} failing`
+            : ` · ${stats.checks.total} ${stats.checks.total === 1 ? "check" : "checks"} passing`
+          : null}
       </p>
     </button>
   );

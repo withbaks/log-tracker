@@ -12,7 +12,7 @@ export const SNIPPET_LANGUAGES = [
 export type SnippetLanguage = (typeof SNIPPET_LANGUAGES)[number]["id"];
 
 const BODY_ONE_LINE =
-  '{"level":"info","message":"hello from my app","service":"api"}';
+  '{"level":"info","message":"hello from my app","service":"api","metadata":{"durationMs":42,"statusCode":200,"route":"/health"}}';
 
 export function isSnippetLanguage(value: string): value is SnippetLanguage {
   return SNIPPET_LANGUAGES.some((language) => language.id === value);
@@ -38,6 +38,11 @@ export function getSnippet(
     level: "info",
     message: "hello from my app",
     service: "api",
+    metadata: {
+      durationMs: 42,
+      statusCode: 200,
+      route: "/health",
+    },
   }),
 });`;
     case "python":
@@ -50,6 +55,11 @@ request = urllib.request.Request(
         "level": "info",
         "message": "hello from my app",
         "service": "api",
+        "metadata": {
+            "durationMs": 42,
+            "statusCode": 200,
+            "route": "/health",
+        },
     }).encode(),
     headers={
         "Authorization": "Bearer ${key}",
@@ -90,6 +100,11 @@ await client.SendAsync(request);`;
     "level" => "info",
     "message" => "hello from my app",
     "service" => "api",
+    "metadata" => [
+        "durationMs" => 42,
+        "statusCode" => 200,
+        "route" => "/health",
+    ],
 ]);
 $ch = curl_init("${url}");
 curl_setopt_array($ch, [
@@ -115,6 +130,11 @@ request.body = {
   level: "info",
   message: "hello from my app",
   service: "api",
+  metadata: {
+    durationMs: 42,
+    statusCode: 200,
+    route: "/health",
+  },
 }.to_json
 Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") do |http|
   http.request(request)

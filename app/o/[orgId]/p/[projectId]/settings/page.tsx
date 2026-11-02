@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  BellIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
@@ -9,6 +10,11 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
+import {
+  AddAlertSheet,
+  AlertDestinationSheet,
+  type AlertDestinationInput,
+} from "@/components/alert-sheets";
 import {
   AssignedMemberSheet,
   AssignSheet,
@@ -19,6 +25,7 @@ import { ConfirmSheet } from "@/components/team-sheets";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CredentialCell, CredentialStrip } from "@/components/ui/credential-strip";
+import { ProjectSettingsSkeleton } from "@/components/layout/skeletons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchField } from "@/components/ui/search-field";
 import {
@@ -31,19 +38,30 @@ import {
 import {
   ApiError,
   assignProjectMember,
+  createAlertDestination,
   getProject,
+  getProjectAlerts,
+  removeAlertDestination,
+  testAlertDestination,
   removeProjectMember,
   rotateProjectKey,
+  updateAlertRule,
   updateProjectMember,
 } from "@/lib/api";
 import { initials } from "@/lib/initials";
 import { saveProjectSecrets } from "@/lib/session";
-import type { Project, ProjectMember, ProjectRole } from "@/lib/types";
+import { ALERT_RULES, channelLabel, ruleCopy } from "@/lib/alerts";
+import type {
+  Project,
+  ProjectAlerts,
+  ProjectMember,
+  ProjectRole,
+} from "@/lib/types";
 
 const PEOPLE_PAGE_SIZE = 8;
 
-type SheetKind = "key" | "assign" | "member" | "setup" | null;
-type NestedKind = "rotate" | "unassign" | null;
+type SheetKind = "key" | "assign" | "member" | "setup" | "alerts" | "destination" | null;
+type NestedKind = "rotate" | "unassign" | "remove-alert" | null;
 
 export default function ProjectSettingsPage() {
   const session = useOrgSession();
@@ -64,6 +82,8 @@ export default function ProjectSettingsPage() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const [alerts, setAlerts] = useState<ProjectAlerts | null>(null);
+  const [selectedDestinationId, setSelectedDestinationId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!projectId) {
@@ -74,13 +94,17 @@ export default function ProjectSettingsPage() {
     let cancelled = false;
     async function load() {
       try {
-        const next = await getProject(
-          session.organizationId,
-          id,
-          session.dashboardToken,
-        );
+        const [next, nextAlerts] = await Promise.all([
+          getProject(session.organizationId, id, session.dashboardToken),
+          getProjectAlerts(session.organizationId, id, session.dashboardToken).catch(
+            () => null,
+          ),
+        ]);
         if (!cancelled) {
           setProject(next);
+          if (nextAlerts) {
+            setAlerts(nextAlerts);
+          }
           setError(null);
         }
       } catch (caught) {
@@ -103,6 +127,11 @@ export default function ProjectSettingsPage() {
   const selectedMember = useMemo(
     () => members.find((member) => member.userId === selectedUserId) ?? null,
     [members, selectedUserId],
+  );
+  const selectedDestination = useMemo(
+    () =>
+      alerts?.destinations.find((item) => item.id === selectedDestinationId) ?? null,
+    [alerts, selectedDestinationId],
   );
   const available = useMemo(
     () =>
@@ -147,6 +176,7 @@ export default function ProjectSettingsPage() {
     setSheet(null);
     setNested(null);
     setSelectedUserId(null);
+    setSelectedDestinationId(null);
     setError(null);
   }
 
@@ -274,14 +304,110 @@ export default function ProjectSettingsPage() {
     }
   }
 
+  async function addDestination(input: AlertDestinationInput) {
+    if (!projectId) {
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await createAlertDestination(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        input,
+      );
+      const next = await getProjectAlerts(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+      );
+      setAlerts(next);
+      return true;
+    } catch (caught) {
+        setError(
+        caught instanceof ApiError ? caught.message : "Could not save that destination.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testDestination() {
+    if (!projectId || !selectedDestination) {
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await testAlertDestination(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        selectedDestination.id,
+      );
+      return true;
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not send that test ping.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeDestination() {
+    if (!projectId || !selectedDestination) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await removeAlertDestination(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        selectedDestination.id,
+      );
+      setAlerts(next);
+      closeSheets();
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not remove that destination.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleRule(kind: string, enabled: boolean, threshold?: number) {
+    if (!projectId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await updateAlertRule(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        kind,
+        { enabled, threshold },
+      );
+      setAlerts(next);
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not update that rule.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
-    return (
-      <div className="space-y-3">
-        <div className="h-8 w-40 animate-pulse rounded-md bg-secondary" />
-        <div className="h-10 animate-pulse rounded-xl bg-secondary" />
-        <div className="h-48 animate-pulse rounded-xl bg-secondary" />
-      </div>
-    );
+    return <ProjectSettingsSkeleton />;
   }
 
   if (error && !project) {
@@ -292,7 +418,7 @@ export default function ProjectSettingsPage() {
     <div className="animate-rise space-y-4">
       <PageHeader
         title="Settings"
-        description="Credentials, who can see this project, and how to send logs."
+        description="Credentials, who can see this project, how to send logs, and where to ping you."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -357,6 +483,127 @@ export default function ProjectSettingsPage() {
           copyLabel="Copy project ID"
         />
       </CredentialStrip>
+
+      {canManage ? (
+        <section className="glass-panel overflow-hidden rounded-xl">
+          <div className="flex items-start justify-between gap-3 border-b border-hairline px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Alerts</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Ping Discord, Slack, or WhatsApp when ingest goes quiet, errors burst, latency climbs, or a check fails. Send a test after you add a destination.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setNested(null);
+                setSheet("alerts");
+              }}
+            >
+              <BellIcon aria-hidden="true" className="size-3.5" />
+              Add
+            </Button>
+          </div>
+          {(alerts?.destinations.length ?? 0) === 0 ? (
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              No destinations yet. Add a webhook, then keep the rules you want.
+            </p>
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {alerts?.destinations.map((destination) => (
+                <li key={destination.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setNested(null);
+                      setSelectedDestinationId(destination.id);
+                      setSheet("destination");
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">
+                        {channelLabel(destination.kind)}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                        {destination.urlPrefix}
+                      </span>
+                    </span>
+                    <ChevronRightIcon
+                      className="size-3.5 shrink-0 text-muted-foreground/50"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ul className="divide-y divide-hairline border-t border-hairline">
+            {(alerts?.rules.length
+              ? alerts.rules
+              : ALERT_RULES.map((item) => ({
+                  kind: item.kind,
+                  enabled: true,
+                  threshold:
+                    item.kind === "silent_ingest"
+                      ? 10
+                      : item.kind === "latency_p95"
+                        ? 1000
+                        : item.kind === "auth_spike"
+                          ? 10
+                          : item.kind === "check_fail"
+                            ? 1
+                            : 5,
+                  lastFiredAt: null,
+                }))
+            ).map((rule) => {
+              const copy = ruleCopy(rule);
+              return (
+                <li key={rule.kind} className="flex items-center gap-3 px-4 py-3">
+                  <label className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 rounded border-hairline-strong"
+                      checked={rule.enabled}
+                      disabled={busy || !alerts}
+                      onChange={(event) =>
+                        void toggleRule(rule.kind, event.target.checked, rule.threshold)
+                      }
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm text-foreground">{copy.label}</span>
+                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                        {copy.hint}
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex shrink-0 items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      defaultValue={rule.threshold}
+                      key={`${rule.kind}:${rule.threshold}`}
+                      disabled={busy || !alerts}
+                      onBlur={(event) => {
+                        const next = Number(event.target.value);
+                        if (!Number.isFinite(next) || next < 1 || next === rule.threshold) {
+                          return;
+                        }
+                        void toggleRule(rule.kind, rule.enabled, next);
+                      }}
+                      className="h-8 w-20 rounded-md border border-hairline-strong bg-card px-2 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                    />
+                    <span className="font-mono text-[11px] text-muted-foreground">{copy.unit}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       {canManage ? (
         <section className="glass-panel overflow-hidden rounded-xl">
@@ -521,6 +768,31 @@ export default function ProjectSettingsPage() {
         <SetupSheet ingestUrl={ingestUrl} apiKey={apiKey || undefined} onClose={closeSheets} />
       ) : null}
 
+      {sheet === "alerts" ? (
+        <AddAlertSheet
+          busy={busy}
+          error={error}
+          onClose={closeSheets}
+          onSave={addDestination}
+        />
+      ) : null}
+
+      {sheet === "destination" && selectedDestination ? (
+        <AlertDestinationSheet
+          kind={selectedDestination.kind}
+          urlPrefix={selectedDestination.urlPrefix}
+          busy={busy}
+          error={nested ? null : error}
+          nestedOpen={nested === "remove-alert"}
+          onClose={closeSheets}
+          onTest={testDestination}
+          onRemove={() => {
+            setError(null);
+            setNested("remove-alert");
+          }}
+        />
+      ) : null}
+
       {nested === "rotate" ? (
         <ConfirmSheet
           eyebrow="API key"
@@ -550,6 +822,22 @@ export default function ProjectSettingsPage() {
             setNested(null);
           }}
           onConfirm={() => void unassign()}
+        />
+      ) : null}
+
+      {nested === "remove-alert" && selectedDestination ? (
+        <ConfirmSheet
+          eyebrow="Alerts"
+          title="Remove this destination?"
+          description="ProdTruth will stop posting to this channel."
+          confirmLabel="Remove"
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null);
+            setNested(null);
+          }}
+          onConfirm={() => void removeDestination()}
         />
       ) : null}
     </div>

@@ -8,11 +8,23 @@ export type OrgRole = "owner" | "member";
 
 export type ProjectRole = "admin" | "member";
 
+export type ProjectAccess = {
+  projectId: string;
+  name: string;
+  role: ProjectRole;
+};
+
+export type ProjectAssignment = {
+  projectId: string;
+  role?: ProjectRole;
+};
+
 export type OrgMember = {
   userId: string;
   email: string;
   name: string;
   role: OrgRole;
+  projects?: ProjectAccess[];
 };
 
 export type OrgInvite = {
@@ -20,6 +32,7 @@ export type OrgInvite = {
   email: string;
   role?: OrgRole;
   createdAt: string;
+  projects?: ProjectAccess[];
 };
 
 export type ProjectMember = {
@@ -83,6 +96,29 @@ export type HourBucket = {
   errors: number;
 };
 
+export type PulseSuggestion = {
+  id: string;
+  title: string;
+  detail: string;
+};
+
+export type Gauge = {
+  latest: number;
+  max24h: number;
+};
+
+export type LatencyPulse = {
+  p50: number;
+  p95: number;
+  samples: number;
+};
+
+export type WindowCount = {
+  last5m: number;
+  prev5m: number;
+  last24h: number;
+};
+
 export type ProjectStats = {
   logCount: number;
   lastLogAt: string | null;
@@ -93,6 +129,18 @@ export type ProjectStats = {
   last24h?: number;
   last24hErrors?: number;
   hours?: HourBucket[];
+  latency?: LatencyPulse | null;
+  cpu?: Gauge | null;
+  rssMb?: Gauge | null;
+  errorBurst?: WindowCount;
+  authFails?: WindowCount;
+  notFound?: WindowCount;
+  checkFails?: WindowCount;
+  suggestions?: PulseSuggestion[];
+  checks?: {
+    total: number;
+    failing: number;
+  };
 };
 
 export type LogEntry = {
@@ -123,4 +171,90 @@ export type LogFilters = {
   level: string;
   service: string;
   range: TimeRange;
+};
+
+export type AlertChannel = "discord" | "slack" | "whatsapp";
+
+export type AlertKind =
+  | "silent_ingest"
+  | "error_burst"
+  | "latency_p95"
+  | "auth_spike"
+  | "check_fail";
+
+export type AlertDestination = {
+  id: string;
+  kind: AlertChannel;
+  urlPrefix: string;
+  createdAt: string;
+};
+
+export type AlertRule = {
+  kind: AlertKind;
+  enabled: boolean;
+  threshold: number;
+  lastFiredAt: string | null;
+};
+
+export type ProjectAlerts = {
+  destinations: AlertDestination[];
+  rules: AlertRule[];
+};
+
+export type ProbeCheck = {
+  id: string;
+  name: string;
+  method: string;
+  url: string;
+  expectedStatus: number;
+  expectHeader?: string;
+  expectValue?: string;
+  expectJsonPath?: string;
+  expectJsonValue?: string;
+  intervalSeconds: number;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastOk: boolean | null;
+  lastStatusCode: number | null;
+  lastDurationMs: number | null;
+  createdAt: string;
+};
+
+export type PressureRun = {
+  id: string;
+  checkId: string;
+  checkName: string;
+  concurrency: number;
+  durationSeconds: number;
+  status: string;
+  requests: number;
+  errors: number;
+  p50: number | null;
+  p95: number | null;
+  rps: number | null;
+  breakingAt: number | null;
+  summary: string;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type DeployScanItem = {
+  id: string;
+  ok: boolean;
+  title: string;
+  detail: string;
+};
+
+export type DeployScan = {
+  id: string;
+  checkId: string;
+  checkName: string;
+  items: DeployScanItem[];
+  createdAt: string;
+};
+
+export type ProjectChecks = {
+  checks: ProbeCheck[];
+  pressureRuns: PressureRun[];
+  deployScans: DeployScan[];
 };

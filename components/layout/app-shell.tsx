@@ -42,10 +42,12 @@ export function AppShell({
   const projectName = projects.find((project) => project.id === projectId)?.name;
 
   function switchProjectKeepingPage(nextId: string) {
-    const onProjectSettings =
-      Boolean(projectId) && pathname === `/o/${orgId}/p/${projectId}/settings`;
-    if (onProjectSettings) {
+    if (projectId && pathname === `/o/${orgId}/p/${projectId}/settings`) {
       router.push(`/o/${orgId}/p/${nextId}/settings`);
+      return;
+    }
+    if (projectId && pathname === `/o/${orgId}/p/${projectId}/checks`) {
+      router.push(`/o/${orgId}/p/${nextId}/checks`);
       return;
     }
     onSwitchProject(nextId);

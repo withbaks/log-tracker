@@ -6,7 +6,13 @@ import type {
   Organization,
   OrganizationSummary,
   Project,
+  ProjectAlerts,
+  ProjectAssignment,
+  ProjectChecks,
   ProjectStats,
+  ProbeCheck,
+  PressureRun,
+  DeployScan,
 } from "./types";
 
 const API_URL = (
@@ -150,12 +156,25 @@ export function inviteOrganizationMember(
   token: string,
   email: string,
   role: "owner" | "member" = "member",
+  projects: ProjectAssignment[] = [],
 ) {
   return request<Organization>(`/organizations/${organizationId}/invites`, {
     method: "POST",
     token,
-    body: { email, role },
+    body: { email, role, projects },
   });
+}
+
+export function updateOrganizationInvite(
+  organizationId: string,
+  token: string,
+  inviteId: string,
+  patch: { role?: "owner" | "member"; projects?: ProjectAssignment[] },
+) {
+  return request<Organization>(
+    `/organizations/${organizationId}/invites/${inviteId}`,
+    { method: "PATCH", token, body: patch },
+  );
 }
 
 export function removeOrganizationInvite(
@@ -174,10 +193,11 @@ export function updateOrganizationMember(
   token: string,
   userId: string,
   role: "owner" | "member",
+  projects?: ProjectAssignment[],
 ) {
   return request<Organization>(
     `/organizations/${organizationId}/members/${userId}`,
-    { method: "PATCH", token, body: { role } },
+    { method: "PATCH", token, body: { role, projects } },
   );
 }
 
@@ -298,6 +318,170 @@ export function getLog(
   return request<LogEntry>(
     `/organizations/${organizationId}/projects/${projectId}/logs/${logId}`,
     { token },
+  );
+}
+
+export function getProjectAlerts(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<ProjectAlerts>(
+    `/organizations/${organizationId}/projects/${projectId}/alerts`,
+    { token },
+  );
+}
+
+export function createAlertDestination(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  body: {
+    kind: "discord" | "slack" | "whatsapp";
+    url?: string;
+    phoneNumberId?: string;
+    accessToken?: string;
+    recipient?: string;
+  },
+) {
+  return request<ProjectAlerts["destinations"][number]>(
+    `/organizations/${organizationId}/projects/${projectId}/alerts/destinations`,
+    { method: "POST", token, body },
+  );
+}
+
+export function getProjectChecks(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<ProjectChecks>(
+    `/organizations/${organizationId}/projects/${projectId}/checks`,
+    { token },
+  );
+}
+
+export function createProjectCheck(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  body: {
+    name: string;
+    url: string;
+    method?: string;
+    expectedStatus?: number;
+    intervalSeconds?: number;
+    headers?: Record<string, string>;
+    body?: string;
+    expectHeader?: string;
+    expectValue?: string;
+    expectJsonPath?: string;
+    expectJsonValue?: string;
+  },
+) {
+  return request<ProbeCheck>(
+    `/organizations/${organizationId}/projects/${projectId}/checks`,
+    { method: "POST", token, body },
+  );
+}
+
+export function updateProjectCheck(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  checkId: string,
+  patch: { enabled?: boolean; intervalSeconds?: number; expectedStatus?: number },
+) {
+  return request<ProbeCheck>(
+    `/organizations/${organizationId}/projects/${projectId}/checks/${checkId}`,
+    { method: "PATCH", token, body: patch },
+  );
+}
+
+export function removeProjectCheck(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  checkId: string,
+) {
+  return request<ProjectChecks>(
+    `/organizations/${organizationId}/projects/${projectId}/checks/${checkId}`,
+    { method: "DELETE", token },
+  );
+}
+
+export function runProjectCheck(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  checkId: string,
+) {
+  return request<ProbeCheck>(
+    `/organizations/${organizationId}/projects/${projectId}/checks/${checkId}/run`,
+    { method: "POST", token },
+  );
+}
+
+export function startPressureRun(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  checkId: string,
+  concurrency: number,
+  durationSeconds: number,
+) {
+  return request<PressureRun>(
+    `/organizations/${organizationId}/projects/${projectId}/checks/${checkId}/pressure`,
+    { method: "POST", token, body: { concurrency, durationSeconds } },
+  );
+}
+
+export function runDeployScan(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  checkId: string,
+) {
+  return request<DeployScan>(
+    `/organizations/${organizationId}/projects/${projectId}/checks/${checkId}/scan`,
+    { method: "POST", token },
+  );
+}
+
+export function testAlertDestination(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  destinationId: string,
+) {
+  return request<{ ok: true }>(
+    `/organizations/${organizationId}/projects/${projectId}/alerts/destinations/${destinationId}/test`,
+    { method: "POST", token },
+  );
+}
+
+export function removeAlertDestination(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  destinationId: string,
+) {
+  return request<ProjectAlerts>(
+    `/organizations/${organizationId}/projects/${projectId}/alerts/destinations/${destinationId}`,
+    { method: "DELETE", token },
+  );
+}
+
+export function updateAlertRule(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  kind: string,
+  patch: { enabled?: boolean; threshold?: number },
+) {
+  return request<ProjectAlerts>(
+    `/organizations/${organizationId}/projects/${projectId}/alerts/rules/${kind}`,
+    { method: "PATCH", token, body: patch },
   );
 }
 

@@ -10,6 +10,7 @@ import {
   JoinKeySheet,
   MemberSheet,
   PendingInviteSheet,
+  type ProjectAccessDraft,
 } from "@/components/team-sheets";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,11 +29,12 @@ import {
   removeOrganizationInvite,
   removeOrganizationMember,
   rotateOrganizationKey,
+  updateOrganizationInvite,
   updateOrganizationMember,
 } from "@/lib/api";
 import { initials } from "@/lib/initials";
 import { saveOrgSession } from "@/lib/session";
-import type { OrgInvite, OrgMember, OrgRole } from "@/lib/types";
+import type { OrgInvite, OrgMember, OrgRole, ProjectAccess } from "@/lib/types";
 import { cn } from "cn";
 
 const PEOPLE_PAGE_SIZE = 8;
@@ -127,7 +129,7 @@ export default function TeamSettingsPage() {
     }
   }
 
-  async function invite(email: string, role: OrgRole) {
+  async function invite(email: string, role: OrgRole, projects: ProjectAccessDraft[]) {
     setBusy(true);
     setError(null);
     try {
@@ -136,6 +138,7 @@ export default function TeamSettingsPage() {
         session.dashboardToken,
         email,
         role,
+        projects,
       );
       await refresh();
       return true;
@@ -172,7 +175,7 @@ export default function TeamSettingsPage() {
     }
   }
 
-  async function saveRole(role: OrgRole) {
+  async function saveMember(role: OrgRole, projects: ProjectAccessDraft[]) {
     if (!selectedMember) {
       return false;
     }
@@ -184,12 +187,38 @@ export default function TeamSettingsPage() {
         session.dashboardToken,
         selectedMember.userId,
         role,
+        projects,
       );
       await refresh();
       return true;
     } catch (caught) {
       setError(
-        caught instanceof ApiError ? caught.message : "Could not update that role.",
+        caught instanceof ApiError ? caught.message : "Could not update that member.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveInvite(role: OrgRole, projects: ProjectAccessDraft[]) {
+    if (!selectedInvite) {
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateOrganizationInvite(
+        session.organizationId,
+        session.dashboardToken,
+        selectedInvite.id,
+        { role, projects },
+      );
+      await refresh();
+      return true;
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not update that invite.",
       );
       return false;
     } finally {
@@ -354,7 +383,7 @@ export default function TeamSettingsPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground">People</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Search, then open someone to change their role.
+              Search, then open someone to change their role or projects.
             </p>
           </div>
           <SearchField
@@ -443,6 +472,9 @@ export default function TeamSettingsPage() {
                       <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
                         {row.member.email}
                       </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        {projectSummary(row.member.role, row.member.projects)}
+                      </span>
                     </span>
                     <Badge variant="outline" className="shrink-0 rounded-sm capitalize">
                       {row.member.role}
@@ -467,8 +499,8 @@ export default function TeamSettingsPage() {
                       <span className="block truncate font-mono text-sm text-foreground">
                         {row.invite.email}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                        Invite sent
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        Invite sent · {projectSummary(row.invite.role ?? "member", row.invite.projects)}
                       </span>
                     </span>
                     <Badge variant="outline" className="shrink-0 rounded-sm capitalize">
@@ -519,6 +551,7 @@ export default function TeamSettingsPage() {
       {sheet === "invite" ? (
         <InviteSheet
           teamName={organization.name}
+          projects={organization.projects}
           busy={busy}
           error={error}
           onClose={closeSheets}
@@ -529,6 +562,7 @@ export default function TeamSettingsPage() {
       {sheet === "member" && selectedMember ? (
         <MemberSheet
           member={selectedMember}
+          projects={organization.projects}
           isSelf={selectedMember.userId === user.userId}
           isOwner={isOwner}
           busy={busy}
@@ -539,13 +573,14 @@ export default function TeamSettingsPage() {
             setError(null);
             setNested("remove");
           }}
-          onSaveRole={saveRole}
+          onSaveRole={saveMember}
         />
       ) : null}
 
       {sheet === "pending" && selectedInvite ? (
         <PendingInviteSheet
           invite={selectedInvite}
+          projects={organization.projects}
           busy={busy}
           error={nested ? null : error}
           nestedOpen={nested === "cancel-invite"}
@@ -554,6 +589,7 @@ export default function TeamSettingsPage() {
             setError(null);
             setNested("cancel-invite");
           }}
+          onSave={saveInvite}
         />
       ) : null}
 
@@ -623,4 +659,18 @@ export default function TeamSettingsPage() {
       ) : null}
     </div>
   );
+}
+
+function projectSummary(role: OrgRole, projects: ProjectAccess[] | undefined) {
+  if (role === "owner") {
+    return "All projects";
+  }
+  const list = projects ?? [];
+  if (list.length === 0) {
+    return "No projects";
+  }
+  if (list.length === 1) {
+    return list[0].name;
+  }
+  return `${list.length} projects`;
 }

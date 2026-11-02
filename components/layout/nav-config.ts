@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { FileText, LayoutDashboard, Settings, Users } from "lucide-react";
+import { ActivityIcon, FileText, LayoutDashboard, Settings, Users } from "lucide-react";
 
 export type NavItem = {
   title: string;
@@ -42,6 +42,11 @@ export function navFor(
           icon: FileText,
         },
         {
+          title: "Checks",
+          href: `/o/${orgId}/p/${projectId}/checks`,
+          icon: ActivityIcon,
+        },
+        {
           title: "Settings",
           href: `/o/${orgId}/p/${projectId}/settings`,
           icon: Settings,
@@ -77,6 +82,9 @@ export function navItemActive(
 }
 
 export function pageTitleFor(pathname: string): string {
+  if (pathname.endsWith("/checks") && pathname.includes("/p/")) {
+    return "Checks";
+  }
   if (pathname.endsWith("/settings") && pathname.includes("/p/")) {
     return "Settings";
   }

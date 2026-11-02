@@ -1,6 +1,6 @@
 # ProdTruth
 
-A simple log tracking dashboard for developers. Create a team, add projects, copy a short setup snippet, and watch JSON logs arrive.
+The simple open-source companion for prod. Point a project at your API, watch health and logs, probe a saved URL, and get a ping when something is not okay.
 
 The HTTP API lives in the sibling `log-tracker-api` repo (NestJS). This app is the Next.js UI.
 
@@ -41,7 +41,13 @@ Open [http://localhost:3000](http://localhost:3000). The API should be on [http:
 4. View logs in reverse chronological order
 5. Search messages and filter by severity, service, and time range
 6. Open a log to inspect metadata
-7. See whether logs are arriving and when the latest one was received
-8. Rotate the team access key or a project ingest key from Settings
+7. See ingest health, error bursts, p95 latency, and CPU/memory when you send them
+8. Add a Discord, Slack, or WhatsApp destination so ProdTruth can ping you when ingest goes quiet, errors burst, latency climbs, or auth failures spike
+9. Save an API check under the project. ProdTruth calls that URL on a schedule, writes a log, and can pressure-test or scan CORS, rate-limit, TLS, and security headers on the same address
+10. Rotate the team access key or a project ingest key from Settings
 
-The full keys are shown after create and after rotate. The server only stores a hash, so a key that was never saved in this browser cannot be recovered. Rotate it to get a new one.
+Optional metadata keys (also accepted at the top level of a log): `durationMs`, `statusCode`, `route`, `cpu` (0-100), `rssMb` or `memoryMb`, and `event` (`auth.fail`, `rate_limited`, `cors.reject`, `scan.probe`). Health, suggestions, and alerts use these when present. If you log `userAgent`, ProdTruth can flag scanner-like names from your own traffic.
+
+Checks, pressure runs, and deploy scans only hit URLs you saved. They are not a k6 clone or a pentest.
+
+The full keys are shown after create and after rotate. The server only stores a hash, so a key that was never saved in this browser cannot be recovered. Rotate it to get a new one. Webhook URLs and WhatsApp tokens are stored encrypted. Only a prefix is shown again.

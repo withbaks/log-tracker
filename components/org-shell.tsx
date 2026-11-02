@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { AppShell } from "@/components/layout/app-shell";
+import { pageSkeletonFor, ShellSkeleton } from "@/components/layout/skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, getOrganization, joinOrganization, listOrganizations } from "@/lib/api";
@@ -102,6 +103,7 @@ export function OrgShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const params = useParams<{ projectId?: string }>();
   const projectId = typeof params.projectId === "string" ? params.projectId : undefined;
   const [user, setUser] = useState<StoredUser | null>(null);
@@ -194,8 +196,15 @@ export function OrgShell({
     [loadForUser, organization, organizations, session, user],
   );
 
-  if (!ready) {
-    return <SessionSplash message="Checking session..." />;
+  if (
+    !ready ||
+    (!loadError && !needsJoin && user && (!organization || !session || !value))
+  ) {
+    return (
+      <ShellSkeleton email={user?.email}>
+        {pageSkeletonFor(pathname)}
+      </ShellSkeleton>
+    );
   }
 
   if (!user) {
@@ -228,7 +237,7 @@ export function OrgShell({
   if (!organization || !session || !value) {
     return (
       <GatePanel
-        title={loadError ? "Could not load this team" : "Loading team..."}
+        title="Could not load this team"
         description={loadError ?? "Fetching projects and membership."}
       />
     );
@@ -264,17 +273,6 @@ export function OrgShell({
         {children}
       </AppShell>
     </OrgContext.Provider>
-  );
-}
-
-function SessionSplash({ message }: { message: string }) {
-  return (
-    <div
-      className="flex h-dvh items-center justify-center bg-canvas px-4 text-foreground"
-      suppressHydrationWarning
-    >
-      <p className="text-sm text-muted-foreground">{message}</p>
-    </div>
   );
 }
 

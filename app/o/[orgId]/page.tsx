@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CodeIcon, PlusIcon } from "lucide-react";
 import { ErrorBanner } from "@/components/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
+import { HealthSuggestions } from "@/components/health-suggestions";
 import { ProjectSummaryCard } from "@/components/project-summary-card";
 import { SetupSheet } from "@/components/project-settings-sheets";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ import {
 import { ApiError, createProject, getProjectStats } from "@/lib/api";
 import { projectFromPayload, saveProjectSecrets } from "@/lib/session";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
-import type { Project, ProjectStats } from "@/lib/types";
+import type { Project, ProjectStats, PulseSuggestion } from "@/lib/types";
 
 export default function OrganizationPage() {
   const router = useRouter();
@@ -193,7 +194,7 @@ export default function OrganizationPage() {
     <div className="animate-rise">
       <PageHeader
         title="Overview"
-        description="A high-level look at volume, errors, and ingest health across every project."
+        description="A pulse across every project: ingest, errors, latency, and what to fix first."
         actions={
           organization.projects.length > 0 && !creating ? (
             <Button size="sm" onClick={() => setCreating(true)}>
@@ -255,18 +256,71 @@ export default function OrganizationPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {organization.projects.map((project) => (
-            <ProjectSummaryCard
-              key={project.id}
-              project={project}
-              stats={statsById[project.id] ?? null}
-              loading={statsLoading && !(project.id in statsById)}
-              onOpen={() => router.push(`/o/${session.organizationId}/p/${project.id}`)}
-            />
-          ))}
-        </div>
+        <>
+          <HealthSuggestions
+            items={collectSuggestions(
+              session.organizationId,
+              organization.projects,
+              statsById,
+            )}
+          />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {organization.projects.map((project) => (
+              <ProjectSummaryCard
+                key={project.id}
+                project={project}
+                stats={statsById[project.id] ?? null}
+                loading={statsLoading && !(project.id in statsById)}
+                onOpen={() => router.push(`/o/${session.organizationId}/p/${project.id}`)}
+              />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
+}
+
+const CHECK_SUGGESTIONS = new Set(["check_fail", "deploy_scan", "pressure"]);
+
+function collectSuggestions(
+  orgId: string,
+  projects: Project[],
+  statsById: Record<string, ProjectStats | null>,
+): Array<PulseSuggestion & { projectName?: string; href?: string }> {
+  const ranked: Array<PulseSuggestion & { projectName?: string; href?: string; rank: number }> =
+    [];
+  const order = [
+    "check_fail",
+    "error_burst",
+    "silent_ingest",
+    "latency_p95",
+    "auth_spike",
+    "not_found",
+    "deploy_scan",
+    "pressure",
+    "scanner",
+    "cors",
+    "rate_limited",
+    "cpu",
+    "memory",
+    "polling",
+  ];
+  for (const project of projects) {
+    const stats = statsById[project.id];
+    for (const item of stats?.suggestions ?? []) {
+      ranked.push({
+        ...item,
+        projectName: project.name,
+        href: CHECK_SUGGESTIONS.has(item.id)
+          ? `/o/${orgId}/p/${project.id}/checks`
+          : `/o/${orgId}/p/${project.id}`,
+        rank: order.indexOf(item.id) === -1 ? 99 : order.indexOf(item.id),
+      });
+    }
+  }
+  return ranked
+    .sort((left, right) => left.rank - right.rank)
+    .slice(0, 3)
+    .map(({ rank: _rank, ...item }) => item);
 }
