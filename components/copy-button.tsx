@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function CopyButton({
   value,
   label = "Copy",
   className,
+  icon = false,
 }: {
   value: string;
   label?: string;
   className?: string;
+  icon?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -24,11 +27,22 @@ export function CopyButton({
     <Button
       type="button"
       variant="ghost"
-      size="xs"
+      size={icon ? "icon-xs" : "xs"}
       onClick={() => void onCopy()}
       className={className}
+      aria-label={copied ? "Copied" : label}
     >
-      {copied ? "Copied" : label}
+      {icon ? (
+        copied ? (
+          <CheckIcon aria-hidden="true" />
+        ) : (
+          <CopyIcon aria-hidden="true" />
+        )
+      ) : copied ? (
+        "Copied"
+      ) : (
+        label
+      )}
     </Button>
   );
 }

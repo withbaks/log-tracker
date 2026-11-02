@@ -1,15 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { PlusIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CodeIcon, PlusIcon } from "lucide-react";
 import { ErrorBanner } from "@/components/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { ProjectSummaryCard } from "@/components/project-summary-card";
-import { SetupSnippet } from "@/components/setup-snippet";
+import { SetupSheet } from "@/components/project-settings-sheets";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/copy-button";
+import { CredentialCell, CredentialStrip } from "@/components/ui/credential-strip";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   useOrgRefresh,
@@ -19,6 +20,7 @@ import {
 } from "@/components/org-shell";
 import { ApiError, createProject, getProjectStats } from "@/lib/api";
 import { projectFromPayload, saveProjectSecrets } from "@/lib/session";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 import type { Project, ProjectStats } from "@/lib/types";
 
 export default function OrganizationPage() {
@@ -32,41 +34,63 @@ export default function OrganizationPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<Project | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [statsById, setStatsById] = useState<Record<string, ProjectStats | null>>({});
   const [statsLoading, setStatsLoading] = useState(organization.projects.length > 0);
+  const statsRequest = useRef(0);
 
-  useEffect(() => {
-    const projects = organization.projects;
-    if (projects.length === 0) {
-      setStatsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setStatsLoading(true);
-    void Promise.all(
-      projects.map(async (project) => {
-        try {
-          const stats = await getProjectStats(
-            session.organizationId,
-            project.id,
-            session.dashboardToken,
-          );
-          return [project.id, stats] as const;
-        } catch {
-          return [project.id, null] as const;
-        }
-      }),
-    ).then((entries) => {
-      if (cancelled) {
+  const loadStats = useCallback(
+    async (silent = false) => {
+      const projects = organization.projects;
+      const request = ++statsRequest.current;
+      if (projects.length === 0) {
+        setStatsById({});
+        setStatsLoading(false);
         return;
       }
-      setStatsById(Object.fromEntries(entries));
-      setStatsLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [organization.projects, session.dashboardToken, session.organizationId]);
+      if (!silent) {
+        setStatsLoading(true);
+      }
+      try {
+        const entries = await Promise.all(
+          projects.map(async (project) => {
+            try {
+              const stats = await getProjectStats(
+                session.organizationId,
+                project.id,
+                session.dashboardToken,
+              );
+              return [project.id, stats] as const;
+            } catch (caught) {
+              if (caught instanceof ApiError && caught.status === 429) {
+                throw caught;
+              }
+              return [project.id, null] as const;
+            }
+          }),
+        );
+        if (request !== statsRequest.current) {
+          return;
+        }
+        setStatsById(Object.fromEntries(entries));
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 429) {
+          return;
+        }
+      } finally {
+        if (request === statsRequest.current) {
+          setStatsLoading(false);
+        }
+      }
+    },
+    [organization.projects, session.dashboardToken, session.organizationId],
+  );
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  useLiveRefresh(loadStats);
 
   async function onCreate(event: React.FormEvent) {
     event.preventDefault();
@@ -101,24 +125,66 @@ export default function OrganizationPage() {
 
   if (created) {
     return (
-      <div className="animate-rise">
+      <div className="animate-rise space-y-4">
         <PageHeader
-          title="Project ready"
-          description="Copy the ingest key now. ProdTruth stores only a hash on the server."
-        />
-        <div className="glass-panel mt-4 space-y-5 rounded-xl p-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Field label="Project ID" value={created.id} copy />
-            <Field label="API key" value={created.apiKey ?? ""} copy />
-            <div className="lg:col-span-2">
-              <Field label="Ingest URL" value={created.ingestUrl} copy />
+          title={`${created.name} is ready`}
+          description="Copy the API key now. After this, only a hash is stored on the server."
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
+                <CodeIcon aria-hidden="true" className="size-3.5" />
+                Set up ingest
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  router.push(`/o/${session.organizationId}/p/${created.id}`)
+                }
+              >
+                Open logs
+              </Button>
             </div>
+          }
+        />
+        <section className="glass-panel rounded-xl px-3.5 py-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                API key
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Shown once. Send as a Bearer token with every request.
+              </p>
+            </div>
+            {created.apiKey ? (
+              <CopyButton value={created.apiKey} label="Copy API key" />
+            ) : null}
           </div>
-          <SetupSnippet ingestUrl={created.ingestUrl} apiKey={created.apiKey} />
-          <Button onClick={() => router.push(`/o/${session.organizationId}/p/${created.id}`)}>
-            Open logs
-          </Button>
-        </div>
+          <p className="mt-2 break-all font-mono text-sm text-foreground">
+            {created.apiKey ?? "Key was not returned. Rotate it in Settings."}
+          </p>
+        </section>
+        <CredentialStrip columns={2}>
+          <CredentialCell
+            label="Ingest URL"
+            hint="POST logs here from your app"
+            value={created.ingestUrl}
+            copyLabel="Copy ingest URL"
+          />
+          <CredentialCell
+            label="Project ID"
+            hint="This project's id in snippets and the API"
+            value={created.id}
+            copyLabel="Copy project ID"
+          />
+        </CredentialStrip>
+        {setupOpen ? (
+          <SetupSheet
+            ingestUrl={created.ingestUrl}
+            apiKey={created.apiKey}
+            onClose={() => setSetupOpen(false)}
+          />
+        ) : null}
       </div>
     );
   }
@@ -126,7 +192,7 @@ export default function OrganizationPage() {
   return (
     <div className="animate-rise">
       <PageHeader
-        title="Projects"
+        title="Overview"
         description="A high-level look at volume, errors, and ingest health across every project."
         actions={
           organization.projects.length > 0 && !creating ? (

@@ -6,6 +6,8 @@ export type IngestStatus = "waiting" | "idle" | "live";
 
 export type OrgRole = "owner" | "member";
 
+export type ProjectRole = "admin" | "member";
+
 export type OrgMember = {
   userId: string;
   email: string;
@@ -16,6 +18,7 @@ export type OrgMember = {
 export type OrgInvite = {
   id: string;
   email: string;
+  role?: OrgRole;
   createdAt: string;
 };
 
@@ -23,6 +26,7 @@ export type ProjectMember = {
   userId: string;
   email: string;
   name: string;
+  role: ProjectRole;
 };
 
 export type Project = {

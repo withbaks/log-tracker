@@ -2,32 +2,40 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { SearchIcon } from "lucide-react";
+import { ChevronsUpDownIcon, FolderKanbanIcon, SearchIcon } from "lucide-react";
 import { cn } from "cn";
-import { navFor } from "@/components/layout/nav-config";
+import { navFor, navItemActive, type NavGroup } from "@/components/layout/nav-config";
+import type { HeaderProject } from "@/components/layout/top-header";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 
 export function AppSidebar({
   orgId,
   projectId,
+  projectName,
+  projects = [],
   ingestLabel,
   ingestOk,
   onSearchOpen,
+  onSwitchProject,
   onNavigate,
   className,
   collapsed = false,
 }: {
   orgId: string;
   projectId?: string;
+  projectName?: string;
+  projects?: HeaderProject[];
   ingestLabel: string;
   ingestOk: boolean;
   onSearchOpen: () => void;
+  onSwitchProject?: (id: string) => void;
   onNavigate?: () => void;
   className?: string;
   collapsed?: boolean;
 }) {
   const pathname = usePathname();
-  const groups = navFor(orgId, projectId);
+  const groups = navFor(orgId, projectId, projectName);
   const productLine = `ProdTruth © ${new Date().getFullYear()}`;
 
   return (
@@ -92,66 +100,51 @@ export function AppSidebar({
         aria-label="Primary"
         className={cn(
           "flex-1 overflow-y-auto pb-2",
-          collapsed ? "w-full space-y-1" : "space-y-5",
+          collapsed ? "w-full space-y-1" : "space-y-3",
         )}
       >
-        {groups.map((group) => (
-          <div key={group.title}>
-            {!collapsed ? (
-              <p className="mb-1.5 px-2 text-xs text-muted-foreground">{group.title}</p>
-            ) : null}
-            <ul
-              className={cn(
-                "space-y-0.5",
-                collapsed && "flex flex-col items-center",
-              )}
-            >
-              {group.items.map((item) => {
-                const active =
-                  item.href === `/o/${orgId}`
-                    ? pathname === item.href
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                return (
-                  <li key={item.href} className={cn(collapsed && "w-full")}>
-                    <Link
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      title={item.title}
-                      aria-label={item.title}
-                      onClick={() => onNavigate?.()}
-                      className={cn(
-                        "flex items-center rounded-md text-sm transition-colors",
-                        collapsed
-                          ? "mx-auto size-8 justify-center"
-                          : "gap-2 px-2 py-1.5",
-                        active
-                          ? "bg-secondary font-medium text-foreground"
-                          : "text-sidebar-foreground hover:bg-secondary/80 hover:text-foreground",
-                      )}
-                    >
-                      <item.icon
-                        className={cn(
-                          "size-3.5 shrink-0",
-                          active ? "text-foreground" : "text-muted-foreground",
-                        )}
-                        aria-hidden="true"
-                      />
-                      {!collapsed ? <span>{item.title}</span> : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        {groups
+          .filter((group) => group.pin !== "bottom")
+          .map((group, index) => (
+            <SidebarGroup
+              key={group.items.map((item) => item.href).join("-")}
+              group={group}
+              index={index}
+              orgId={orgId}
+              projectId={projectId}
+              projectName={projectName}
+              projects={projects}
+              pathname={pathname}
+              collapsed={collapsed}
+              onSwitchProject={onSwitchProject}
+              onNavigate={onNavigate}
+            />
+          ))}
       </nav>
 
       <div
         className={cn(
-          "mt-auto w-full",
-          collapsed ? "flex justify-center" : "px-0.5",
+          "mt-auto flex w-full flex-col gap-2 border-t border-sidebar-border",
+          collapsed ? "items-center pt-2" : "px-0.5 pt-3",
         )}
       >
+        {groups
+          .filter((group) => group.pin === "bottom")
+          .map((group) => (
+            <SidebarGroup
+              key={group.items.map((item) => item.href).join("-")}
+              group={group}
+              index={0}
+              orgId={orgId}
+              projectId={projectId}
+              projectName={projectName}
+              projects={projects}
+              pathname={pathname}
+              collapsed={collapsed}
+              onSwitchProject={onSwitchProject}
+              onNavigate={onNavigate}
+            />
+          ))}
         {collapsed ? (
           <div
             className="flex size-8 items-center justify-center rounded-md border border-hairline bg-card"
@@ -183,5 +176,157 @@ export function AppSidebar({
         )}
       </div>
     </aside>
+  );
+}
+
+function SidebarGroup({
+  group,
+  index,
+  orgId,
+  projectId,
+  projectName,
+  projects,
+  pathname,
+  collapsed,
+  onSwitchProject,
+  onNavigate,
+}: {
+  group: NavGroup;
+  index: number;
+  orgId: string;
+  projectId?: string;
+  projectName?: string;
+  projects: HeaderProject[];
+  pathname: string;
+  collapsed: boolean;
+  onSwitchProject?: (id: string) => void;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        index > 0 && !group.nested && "border-t border-sidebar-border",
+        index > 0 && (collapsed ? "pt-1" : "pt-3"),
+      )}
+    >
+      {group.nested && onSwitchProject ? (
+        <div className={cn("mb-1.5", collapsed ? "flex justify-center" : "")}>
+          <Combobox
+            options={projects.map((project) => ({
+              value: project.id,
+              label: project.name,
+            }))}
+            value={projectId}
+            onValueChange={(id) => {
+              onSwitchProject(id);
+              onNavigate?.();
+            }}
+            disabled={projects.length === 0}
+            searchPlaceholder="Search projects..."
+            emptyText="No projects yet."
+            aria-label={`Switch project. Current project ${projectName ?? "none"}`}
+            align="start"
+            contentClassName="min-w-52"
+            footer={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-full justify-start rounded-md px-2 text-xs"
+                asChild
+              >
+                <Link href={`/o/${orgId}`} onClick={() => onNavigate?.()}>
+                  All projects
+                </Link>
+              </Button>
+            }
+            trigger={
+              collapsed ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  role="combobox"
+                  title={`Switch project. ${projectName ?? "No project"}`}
+                  className="size-8 border-hairline-strong bg-card"
+                >
+                  <FolderKanbanIcon aria-hidden="true" className="size-3.5" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  role="combobox"
+                  title="Switch project"
+                  className="h-auto w-full items-center gap-2 whitespace-normal px-2 py-1.5"
+                >
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground ring-1 ring-hairline">
+                    <FolderKanbanIcon aria-hidden="true" className="size-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                      Project
+                    </span>
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {group.title}
+                    </span>
+                  </span>
+                  <ChevronsUpDownIcon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                </Button>
+              )
+            }
+          />
+        </div>
+      ) : group.nested && group.title && !collapsed ? (
+        <p
+          className="mb-1 truncate px-2 text-xs font-medium text-foreground"
+          title={group.title}
+        >
+          {group.title}
+        </p>
+      ) : null}
+      <ul
+        className={cn(
+          "space-y-0.5",
+          collapsed && "flex flex-col items-center",
+          !collapsed && group.nested && "ml-2 border-l border-sidebar-border pl-1.5",
+        )}
+      >
+        {group.items.map((item) => {
+          const active = navItemActive(pathname, item.href, orgId, projectId);
+          return (
+            <li key={item.href} className={cn(collapsed && "w-full")}>
+              <Link
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                title={item.title}
+                aria-label={item.title}
+                onClick={() => onNavigate?.()}
+                className={cn(
+                  "flex items-center rounded-md text-sm transition-colors",
+                  collapsed
+                    ? "mx-auto size-8 justify-center"
+                    : "gap-2 px-2 py-1.5",
+                  active
+                    ? "bg-secondary font-medium text-foreground"
+                    : "text-sidebar-foreground hover:bg-secondary/80 hover:text-foreground",
+                )}
+              >
+                <item.icon
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    active ? "text-foreground" : "text-muted-foreground",
+                  )}
+                  aria-hidden="true"
+                />
+                {!collapsed ? <span>{item.title}</span> : null}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

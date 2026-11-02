@@ -1,14 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CopyButton } from "@/components/copy-button";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CodeIcon,
+  UserPlusIcon,
+} from "lucide-react";
 import { ErrorBanner } from "@/components/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
-import { SetupSnippet } from "@/components/setup-snippet";
+import {
+  AssignedMemberSheet,
+  AssignSheet,
+  IngestKeySheet,
+  SetupSheet,
+} from "@/components/project-settings-sheets";
+import { ConfirmSheet } from "@/components/team-sheets";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, SecretBlock, Section } from "@/components/ui/field";
+import { CredentialCell, CredentialStrip } from "@/components/ui/credential-strip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SearchField } from "@/components/ui/search-field";
 import {
   useCurrentProject,
+  useCurrentUser,
   useOrgSession,
   useOrgSessionSetter,
   useOrganization,
@@ -19,16 +34,21 @@ import {
   getProject,
   removeProjectMember,
   rotateProjectKey,
+  updateProjectMember,
 } from "@/lib/api";
+import { initials } from "@/lib/initials";
 import { saveProjectSecrets } from "@/lib/session";
-import type { Project } from "@/lib/types";
+import type { Project, ProjectMember, ProjectRole } from "@/lib/types";
 
-const fieldClass =
-  "h-8 min-w-0 flex-1 rounded-md border border-hairline-strong bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40";
+const PEOPLE_PAGE_SIZE = 8;
+
+type SheetKind = "key" | "assign" | "member" | "setup" | null;
+type NestedKind = "rotate" | "unassign" | null;
 
 export default function ProjectSettingsPage() {
   const session = useOrgSession();
   const organization = useOrganization();
+  const user = useCurrentUser();
   const current = useCurrentProject();
   const setSession = useOrgSessionSetter();
   const projectId = current?.projectId;
@@ -37,9 +57,13 @@ export default function ProjectSettingsPage() {
   const [apiKey, setApiKey] = useState(current?.apiKey ?? "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [rotating, setRotating] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [nested, setNested] = useState<NestedKind>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     if (!projectId) {
@@ -75,19 +99,74 @@ export default function ProjectSettingsPage() {
     };
   }, [projectId, session.dashboardToken, session.organizationId]);
 
+  const members = project?.members ?? [];
+  const selectedMember = useMemo(
+    () => members.find((member) => member.userId === selectedUserId) ?? null,
+    [members, selectedUserId],
+  );
+  const available = useMemo(
+    () =>
+      organization.members.filter(
+        (member) => !members.some((assigned) => assigned.userId === member.userId),
+      ),
+    [members, organization.members],
+  );
+  const canManage =
+    isOwner || members.some((member) => member.userId === user.userId && member.role === "admin");
+  const filteredMembers = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      return members;
+    }
+    return members.filter((member) =>
+      `${member.name} ${member.email} ${member.role}`.toLowerCase().includes(needle),
+    );
+  }, [members, query]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [query]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredMembers.length / PEOPLE_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pagedMembers = filteredMembers.slice(
+    safePage * PEOPLE_PAGE_SIZE,
+    (safePage + 1) * PEOPLE_PAGE_SIZE,
+  );
+  const rangeStart = filteredMembers.length === 0 ? 0 : safePage * PEOPLE_PAGE_SIZE + 1;
+  const rangeEnd = Math.min(filteredMembers.length, (safePage + 1) * PEOPLE_PAGE_SIZE);
+
   if (!current || !projectId) {
     return <ErrorBanner message="This project is not in the current team." />;
   }
 
-  const activeProjectId = projectId;
+  const ingestUrl = project?.ingestUrl ?? current.ingestUrl;
+  const prefix = project?.apiKeyPrefix ?? current.apiKeyPrefix;
+
+  function closeSheets() {
+    setSheet(null);
+    setNested(null);
+    setSelectedUserId(null);
+    setError(null);
+  }
+
+  function openMember(member: ProjectMember) {
+    setError(null);
+    setNested(null);
+    setSelectedUserId(member.userId);
+    setSheet("member");
+  }
 
   async function rotate() {
-    setRotating(true);
+    if (!projectId) {
+      return;
+    }
+    setBusy(true);
     setError(null);
     try {
       const next = await rotateProjectKey(
         session.organizationId,
-        activeProjectId,
+        projectId,
         session.dashboardToken,
       );
       setProject(next);
@@ -110,20 +189,97 @@ export default function ProjectSettingsPage() {
         });
         setRevealed(true);
       }
-      setConfirmRotate(false);
+      setNested(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not rotate the API key.");
     } finally {
-      setRotating(false);
+      setBusy(false);
+    }
+  }
+
+  async function assign(userId: string, role: ProjectRole) {
+    if (!projectId) {
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await assignProjectMember(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        userId,
+        role,
+      );
+      setProject(next);
+      closeSheets();
+      return true;
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not assign that person.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unassign() {
+    if (!selectedMember || !projectId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await removeProjectMember(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        selectedMember.userId,
+      );
+      setProject(next);
+      closeSheets();
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not unassign that person.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRole(role: ProjectRole) {
+    if (!projectId || !selectedMember) {
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await updateProjectMember(
+        session.organizationId,
+        projectId,
+        session.dashboardToken,
+        selectedMember.userId,
+        role,
+      );
+      setProject(next);
+      return true;
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Could not update that role.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
     }
   }
 
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div className="h-8 w-40 animate-pulse rounded-md bg-secondary" />
-        <div className="h-40 animate-pulse rounded-xl bg-secondary" />
-        <div className="h-40 animate-pulse rounded-xl bg-secondary" />
+        <div className="h-10 animate-pulse rounded-xl bg-secondary" />
+        <div className="h-48 animate-pulse rounded-xl bg-secondary" />
       </div>
     );
   }
@@ -132,215 +288,270 @@ export default function ProjectSettingsPage() {
     return <ErrorBanner message={error} />;
   }
 
-  const ingestUrl = project?.ingestUrl ?? current.ingestUrl;
-  const prefix = project?.apiKeyPrefix ?? current.apiKeyPrefix;
-
   return (
-    <div className="animate-rise">
-      <PageHeader title="Settings" description="Ingest credentials and who can see this project." />
-      {error ? (
-        <div className="mb-4">
-          <ErrorBanner message={error} />
-        </div>
+    <div className="animate-rise space-y-4">
+      <PageHeader
+        title="Settings"
+        description="Credentials, who can see this project, and how to send logs."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setNested(null);
+                setSheet("setup");
+              }}
+            >
+              <CodeIcon aria-hidden="true" className="size-3.5" />
+              Setup
+            </Button>
+            {canManage ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setError(null);
+                  setNested(null);
+                  setSheet("assign");
+                }}
+              >
+                <UserPlusIcon aria-hidden="true" className="size-3.5" />
+                Assign
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+
+      <CredentialStrip columns={3}>
+        <CredentialCell
+          label="Ingest URL"
+          hint="POST logs here from your app"
+          value={ingestUrl}
+          copyLabel="Copy ingest URL"
+        />
+        <CredentialCell
+          label="API key"
+          hint="Send as a Bearer token with every request"
+          value={apiKey}
+          display={
+            apiKey
+              ? revealed
+                ? apiKey
+                : `${apiKey.slice(0, 12)}${"•".repeat(8)}`
+              : `${prefix}...`
+          }
+          copyLabel="Copy API key"
+          openLabel="Open API key"
+          onOpen={() => {
+            setError(null);
+            setNested(null);
+            setSheet("key");
+          }}
+        />
+        <CredentialCell
+          label="Project ID"
+          hint="This project's id in snippets and the API"
+          value={current.projectId}
+          copyLabel="Copy project ID"
+        />
+      </CredentialStrip>
+
+      {canManage ? (
+        <section className="glass-panel overflow-hidden rounded-xl">
+          <div className="space-y-3 border-b border-hairline px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">People</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Open someone to change their role. Admins can manage this project.
+              </p>
+            </div>
+            <SearchField
+              compact
+              value={query}
+              onChange={setQuery}
+              placeholder="Search assigned people"
+              aria-label="Search assigned people"
+            />
+          </div>
+          {members.length === 0 ? (
+            <EmptyState
+              compact
+              icon={UserPlusIcon}
+              title="Nobody assigned"
+              description="Assign someone from the team to let them read these logs."
+              actions={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setError(null);
+                    setNested(null);
+                    setSheet("assign");
+                  }}
+                >
+                  <UserPlusIcon aria-hidden="true" className="size-3.5" />
+                  Assign
+                </Button>
+              }
+            />
+          ) : pagedMembers.length === 0 ? (
+            <EmptyState
+              compact
+              icon={UserPlusIcon}
+              title="No matching people"
+              description="Clear search to see everyone assigned."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {pagedMembers.map((member) => (
+                <li key={member.userId}>
+                  <button
+                    type="button"
+                    onClick={() => openMember(member)}
+                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card font-mono text-[11px] font-semibold ring-1 ring-hairline">
+                      {initials(member.name, member.email)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-foreground">
+                        {member.name}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                        {member.email}
+                      </span>
+                    </span>
+                    <Badge variant="outline" className="shrink-0 rounded-sm capitalize">
+                      {member.role ?? "member"}
+                    </Badge>
+                    <ChevronRightIcon
+                      className="size-3.5 shrink-0 text-muted-foreground/50"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-between gap-3 border-t border-hairline px-4 py-2.5">
+            <p className="font-mono text-[11px] text-muted-foreground">
+              {filteredMembers.length === 0
+                ? "0 assigned"
+                : `${rangeStart}–${rangeEnd} of ${filteredMembers.length}`}
+            </p>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Previous page"
+                disabled={safePage <= 0}
+                onClick={() => setPage((currentPage) => Math.max(0, currentPage - 1))}
+              >
+                <ChevronLeftIcon aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Next page"
+                disabled={safePage >= pageCount - 1}
+                onClick={() =>
+                  setPage((currentPage) => Math.min(pageCount - 1, currentPage + 1))
+                }
+              >
+                <ChevronRightIcon aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Ask a team owner or project admin if you need the ingest key rotated or someone assigned.
+        </p>
+      )}
+
+      {sheet === "key" ? (
+        <IngestKeySheet
+          apiKey={apiKey}
+          prefix={prefix}
+          ingestUrl={ingestUrl}
+          revealed={revealed}
+          busy={busy}
+          error={nested ? null : error}
+          nestedOpen={nested === "rotate"}
+          canRotate={canManage}
+          onClose={closeSheets}
+          onReveal={() => setRevealed((value) => !value)}
+          onRotate={() => {
+            setError(null);
+            setNested("rotate");
+          }}
+        />
       ) : null}
 
-      <div className="glass-panel rounded-xl px-5 py-2">
-        <Section
-          title="Ingest"
-          description="POST JSON with the API key as a Bearer token."
-          action={<CopyButton value={ingestUrl} />}
-        >
-          <SecretBlock value={ingestUrl} />
-          <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                API key
-              </p>
-              {apiKey ? <CopyButton value={apiKey} /> : null}
-            </div>
-            <SecretBlock
-              value={apiKey || `${prefix}...`}
-              masked={Boolean(apiKey) && !revealed}
-            />
-            <div className="mt-3 flex flex-col items-start gap-2">
-              {!apiKey ? (
-                <p className="text-sm text-muted-foreground">
-                  Rotate to copy a new key in this browser.
-                </p>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                {apiKey ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setRevealed((value) => !value)}
-                  >
-                    {revealed ? "Hide" : "Reveal"}
-                  </Button>
-                ) : null}
-                {confirmRotate ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="xs"
-                      onClick={() => void rotate()}
-                      disabled={rotating}
-                    >
-                      {rotating ? "Rotating..." : "Confirm rotate"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setConfirmRotate(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setConfirmRotate(true)}
-                  >
-                    Rotate
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="mt-6">
-            <Field label="Project ID" value={current.projectId} copy />
-          </div>
-        </Section>
+      {sheet === "assign" ? (
+        <AssignSheet
+          members={available}
+          busy={busy}
+          error={error}
+          onClose={closeSheets}
+          onAssign={assign}
+        />
+      ) : null}
 
-        {isOwner ? (
-          <Section title="People">
-            <ul className="divide-y divide-hairline overflow-hidden rounded-lg ring-1 ring-hairline">
-              {(project?.members ?? []).length === 0 ? (
-                <li className="px-3 py-3 text-sm text-muted-foreground">Nobody is assigned yet.</li>
-              ) : (
-                (project?.members ?? []).map((member) => (
-                  <li key={member.userId} className="flex items-center justify-between gap-3 px-3 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">{member.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{member.email}</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() =>
-                        void removeProjectMember(
-                          session.organizationId,
-                          current.projectId,
-                          session.dashboardToken,
-                          member.userId,
-                        )
-                          .then((next) => setProject(next))
-                          .catch((caught) =>
-                            setError(
-                              caught instanceof ApiError
-                                ? caught.message
-                                : "Could not unassign that person.",
-                            ),
-                          )
-                      }
-                    >
-                      Unassign
-                    </Button>
-                  </li>
-                ))
-              )}
-            </ul>
-            <AssignForm
-              members={organization.members}
-              assignedIds={new Set((project?.members ?? []).map((member) => member.userId))}
-              onAssign={(userId) =>
-                assignProjectMember(
-                  session.organizationId,
-                  current.projectId,
-                  session.dashboardToken,
-                  userId,
-                ).then((next) => {
-                  setProject(next);
-                  setError(null);
-                })
-              }
-              onError={setError}
-            />
-          </Section>
-        ) : null}
+      {sheet === "member" && selectedMember ? (
+        <AssignedMemberSheet
+          member={selectedMember}
+          canManage={canManage}
+          busy={busy}
+          error={nested ? null : error}
+          nestedOpen={nested === "unassign"}
+          onClose={closeSheets}
+          onUnassign={() => {
+            setError(null);
+            setNested("unassign");
+          }}
+          onSaveRole={saveRole}
+        />
+      ) : null}
 
-        <Section title="Setup">
-          <SetupSnippet ingestUrl={ingestUrl} apiKey={apiKey || undefined} />
-        </Section>
-      </div>
+      {sheet === "setup" ? (
+        <SetupSheet ingestUrl={ingestUrl} apiKey={apiKey || undefined} onClose={closeSheets} />
+      ) : null}
+
+      {nested === "rotate" ? (
+        <ConfirmSheet
+          eyebrow="API key"
+          title="Rotate this key?"
+          description="The old key stops working immediately. Update your app before you rotate, or ingest will fail."
+          confirmLabel="Rotate key"
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null);
+            setNested(null);
+          }}
+          onConfirm={() => void rotate()}
+        />
+      ) : null}
+
+      {nested === "unassign" && selectedMember ? (
+        <ConfirmSheet
+          eyebrow="Assigned"
+          title={`Unassign ${selectedMember.name}?`}
+          description="They will no longer see this project in the dashboard."
+          confirmLabel="Unassign"
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null);
+            setNested(null);
+          }}
+          onConfirm={() => void unassign()}
+        />
+      ) : null}
     </div>
-  );
-}
-
-function AssignForm({
-  members,
-  assignedIds,
-  onAssign,
-  onError,
-}: {
-  members: { userId: string; name: string; email: string; role: string }[];
-  assignedIds: Set<string>;
-  onAssign: (userId: string) => Promise<void>;
-  onError: (message: string) => void;
-}) {
-  const available = members.filter((member) => !assignedIds.has(member.userId));
-  const [userId, setUserId] = useState(available[0]?.userId ?? "");
-  const selected = available.some((member) => member.userId === userId)
-    ? userId
-    : (available[0]?.userId ?? "");
-  const [submitting, setSubmitting] = useState(false);
-
-  if (available.length === 0) {
-    return (
-      <p className="mt-4 text-sm text-muted-foreground">
-        Everyone on the team is already assigned, or you still need to invite someone.
-      </p>
-    );
-  }
-
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!selected) {
-          return;
-        }
-        setSubmitting(true);
-        void onAssign(selected)
-          .catch((caught) =>
-            onError(
-              caught instanceof ApiError ? caught.message : "Could not assign that person.",
-            ),
-          )
-          .finally(() => setSubmitting(false));
-      }}
-      className="mt-4 flex flex-col gap-2 sm:flex-row"
-    >
-      <select
-        value={selected}
-        onChange={(event) => setUserId(event.target.value)}
-        className={fieldClass}
-      >
-        {available.map((member) => (
-          <option key={member.userId} value={member.userId}>
-            {member.name} ({member.email})
-          </option>
-        ))}
-      </select>
-      <Button type="submit" disabled={submitting}>
-        {submitting ? "Assigning..." : "Assign"}
-      </Button>
-    </form>
   );
 }

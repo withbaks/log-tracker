@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { TopHeader, type HeaderProject, type HeaderTeam } from "@/components/layout/top-header";
 import { CommandMenu } from "@/components/command-menu";
@@ -38,6 +38,18 @@ export function AppShell({
   onSignOut: () => void;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const projectName = projects.find((project) => project.id === projectId)?.name;
+
+  function switchProjectKeepingPage(nextId: string) {
+    const onProjectSettings =
+      Boolean(projectId) && pathname === `/o/${orgId}/p/${projectId}/settings`;
+    if (onProjectSettings) {
+      router.push(`/o/${orgId}/p/${nextId}/settings`);
+      return;
+    }
+    onSwitchProject(nextId);
+  }
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
@@ -75,9 +87,12 @@ export function AppShell({
       <AppSidebar
         orgId={orgId}
         projectId={projectId}
+        projectName={projectName}
+        projects={projects}
         ingestLabel={ingestLabel}
         ingestOk={ingestOk}
         onSearchOpen={() => setCommandOpen(true)}
+        onSwitchProject={switchProjectKeepingPage}
         collapsed={sidebarCollapsed}
         className="hidden md:flex"
       />
@@ -93,8 +108,11 @@ export function AppShell({
           <AppSidebar
             orgId={orgId}
             projectId={projectId}
+            projectName={projectName}
+            projects={projects}
             ingestLabel={ingestLabel}
             ingestOk={ingestOk}
+            onSwitchProject={switchProjectKeepingPage}
             onSearchOpen={() => {
               setMobileNavOpen(false);
               setCommandOpen(true);
@@ -149,6 +167,7 @@ export function AppShell({
         onOpenChange={setCommandOpen}
         orgId={orgId}
         projectId={projectId}
+        projectName={projectName}
       />
     </div>
   );

@@ -62,7 +62,7 @@ export function TopHeader({
   onOpenSearch?: () => void;
 }) {
   const { theme, setTheme } = useTheme();
-  const title = pageTitle ?? "Projects";
+  const title = pageTitle ?? "Overview";
   const initials = (email || "L").split("@")[0].slice(0, 2).toUpperCase();
   const currentProject = projects.find((project) => project.id === projectId);
 

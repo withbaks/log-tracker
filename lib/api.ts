@@ -149,11 +149,12 @@ export function inviteOrganizationMember(
   organizationId: string,
   token: string,
   email: string,
+  role: "owner" | "member" = "member",
 ) {
   return request<Organization>(`/organizations/${organizationId}/invites`, {
     method: "POST",
     token,
-    body: { email },
+    body: { email, role },
   });
 }
 
@@ -165,6 +166,18 @@ export function removeOrganizationInvite(
   return request<Organization>(
     `/organizations/${organizationId}/invites/${inviteId}`,
     { method: "DELETE", token },
+  );
+}
+
+export function updateOrganizationMember(
+  organizationId: string,
+  token: string,
+  userId: string,
+  role: "owner" | "member",
+) {
+  return request<Organization>(
+    `/organizations/${organizationId}/members/${userId}`,
+    { method: "PATCH", token, body: { role } },
   );
 }
 
@@ -224,14 +237,28 @@ export function assignProjectMember(
   projectId: string,
   token: string,
   userId: string,
+  role: "admin" | "member" = "member",
 ) {
   return request<Project>(
     `/organizations/${organizationId}/projects/${projectId}/members`,
     {
       method: "POST",
       token,
-      body: { userId },
+      body: { userId, role },
     },
+  );
+}
+
+export function updateProjectMember(
+  organizationId: string,
+  projectId: string,
+  token: string,
+  userId: string,
+  role: "admin" | "member",
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/members/${userId}`,
+    { method: "PATCH", token, body: { role } },
   );
 }
 

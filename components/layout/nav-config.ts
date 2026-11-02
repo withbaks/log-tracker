@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { FileText, FolderKanban, Settings, Users } from "lucide-react";
+import { FileText, LayoutDashboard, Settings, Users } from "lucide-react";
 
 export type NavItem = {
   title: string;
@@ -8,13 +8,34 @@ export type NavItem = {
 };
 
 export type NavGroup = {
-  title: string;
+  title?: string;
+  nested?: boolean;
+  pin?: "bottom";
   items: NavItem[];
 };
 
-export function navFor(orgId: string, projectId?: string): NavGroup[] {
-  const projectItems: NavItem[] = projectId
-    ? [
+export function navFor(
+  orgId: string,
+  projectId?: string,
+  projectName?: string,
+): NavGroup[] {
+  const groups: NavGroup[] = [
+    {
+      items: [
+        {
+          title: "Overview",
+          href: `/o/${orgId}`,
+          icon: LayoutDashboard,
+        },
+      ],
+    },
+  ];
+
+  if (projectId) {
+    groups.push({
+      title: projectName?.trim() || "This project",
+      nested: true,
+      items: [
         {
           title: "Logs",
           href: `/o/${orgId}/p/${projectId}`,
@@ -25,34 +46,34 @@ export function navFor(orgId: string, projectId?: string): NavGroup[] {
           href: `/o/${orgId}/p/${projectId}/settings`,
           icon: Settings,
         },
-      ]
-    : [];
+      ],
+    });
+  }
 
-  return [
-    {
-      title: "Overview",
-      items: [
-        {
-          title: "Projects",
-          href: `/o/${orgId}`,
-          icon: FolderKanban,
-        },
-      ],
-    },
-    ...(projectItems.length > 0
-      ? [{ title: "Project", items: projectItems }]
-      : []),
-    {
-      title: "Team",
-      items: [
-        {
-          title: "Team settings",
-          href: `/o/${orgId}/settings`,
-          icon: Users,
-        },
-      ],
-    },
-  ];
+  groups.push({
+    pin: "bottom",
+    items: [
+      {
+        title: "Team",
+        href: `/o/${orgId}/settings`,
+        icon: Users,
+      },
+    ],
+  });
+
+  return groups;
+}
+
+export function navItemActive(
+  pathname: string,
+  href: string,
+  orgId: string,
+  projectId?: string,
+): boolean {
+  if (href === `/o/${orgId}` || (projectId && href === `/o/${orgId}/p/${projectId}`)) {
+    return pathname === href;
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function pageTitleFor(pathname: string): string {
@@ -65,5 +86,5 @@ export function pageTitleFor(pathname: string): string {
   if (pathname.includes("/p/")) {
     return "Logs";
   }
-  return "Projects";
+  return "Overview";
 }

@@ -7,13 +7,14 @@ import { LogDetail } from "@/components/log-detail";
 import { LogFiltersForm } from "@/components/log-filters";
 import { LogList, LogListSkeleton } from "@/components/log-list";
 import { PageHeader } from "@/components/layout/page-header";
-import { SetupSnippet } from "@/components/setup-snippet";
+import { SetupSheet } from "@/components/project-settings-sheets";
 import { StatusPill, formatStatusLabel } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useCurrentProject, useOrgSession } from "@/components/org-shell";
 import { ApiError, getLog, getProjectStats, listLogs, sendTestLog } from "@/lib/api";
 import { formatRelative, rangeToFrom } from "@/lib/time";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 import type { LogEntry, LogFilters, ProjectStats } from "@/lib/types";
 
 const EMPTY_FILTERS: LogFilters = {
@@ -36,6 +37,7 @@ export default function DashboardPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQ(filters.q), 250);
@@ -89,23 +91,7 @@ export default function DashboardPage() {
     void refresh();
   }, [refresh]);
 
-  useEffect(() => {
-    function onVisible() {
-      if (document.visibilityState === "visible") {
-        void refresh(true);
-      }
-    }
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void refresh(true);
-      }
-    }, 8000);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
+  useLiveRefresh(refresh);
 
   if (!project) {
     return <ErrorBanner message="This project is not in the current team." />;
@@ -189,13 +175,15 @@ export default function DashboardPage() {
         }
       />
 
-      <div className="mt-1">
-        <LogFiltersForm
-          filters={filters}
-          services={stats?.services ?? []}
-          onChange={setFilters}
-        />
-      </div>
+      {hasStoredLogs ? (
+        <div className="mt-1">
+          <LogFiltersForm
+            filters={filters}
+            services={stats?.services ?? []}
+            onChange={setFilters}
+          />
+        </div>
+      ) : null}
 
       <div className="mt-4">
         {error ? (
@@ -209,11 +197,10 @@ export default function DashboardPage() {
           <LogListSkeleton />
         ) : empty ? (
           <LogsEmpty
-            ingestUrl={project.ingestUrl}
-            apiKey={project.apiKey}
             hasFilters={hasStoredLogs}
             testState={testState}
             onSendTest={() => void sendSample()}
+            onOpenSetup={() => setSetupOpen(true)}
           />
         ) : (
           <>
@@ -235,50 +222,58 @@ export default function DashboardPage() {
         )}
       </div>
       <LogDetail log={selected} onClose={() => setSelected(null)} />
+      {setupOpen ? (
+        <SetupSheet
+          ingestUrl={project.ingestUrl}
+          apiKey={project.apiKey}
+          onClose={() => setSetupOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
 
 function LogsEmpty({
-  ingestUrl,
-  apiKey,
   hasFilters,
   testState,
   onSendTest,
+  onOpenSetup,
 }: {
-  ingestUrl: string;
-  apiKey?: string;
   hasFilters: boolean;
   testState: string | null;
   onSendTest: () => void;
+  onOpenSetup: () => void;
 }) {
-  if (hasFilters) {
-    return (
-      <EmptyState
-        icon={InboxIcon}
-        title="No logs match these filters"
-        description="Try a different search, severity, service, or time range."
-      />
-    );
-  }
-
   return (
-    <EmptyState
-      icon={InboxIcon}
-      title="Waiting for the first log"
-      description="Add this snippet to your app. New entries show up here as they arrive."
-      actions={
-        <Button type="button" size="sm" variant="outline" onClick={onSendTest}>
-          Send a test log
-        </Button>
-      }
-    >
-      <div className="mt-5 w-full max-w-2xl text-left">
-        <SetupSnippet ingestUrl={ingestUrl} apiKey={apiKey} />
-        {testState ? (
-          <p className="mt-3 text-center text-sm text-muted-foreground">{testState}</p>
-        ) : null}
-      </div>
-    </EmptyState>
+    <section className="glass-panel rounded-xl px-4 py-8">
+      {hasFilters ? (
+        <EmptyState
+          compact
+          icon={InboxIcon}
+          title="No logs match these filters"
+          description="Try a different search, severity, service, or time range."
+        />
+      ) : (
+        <EmptyState
+          compact
+          icon={InboxIcon}
+          title="No logs yet"
+          description="Send a test log to confirm ingest, or open setup to add this project to your app."
+          actions={
+            <>
+              <Button type="button" size="sm" onClick={onSendTest}>
+                Send a test log
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={onOpenSetup}>
+                Set up ingest
+              </Button>
+            </>
+          }
+        />
+      )}
+      {testState ? (
+        <p className="mt-3 pl-11 text-sm text-muted-foreground">{testState}</p>
+      ) : null}
+    </section>
   );
 }
