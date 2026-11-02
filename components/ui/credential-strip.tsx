@@ -36,7 +36,7 @@ export function CredentialCell({
   openLabel,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   value: string;
   display?: string;
   copyLabel: string;
@@ -52,7 +52,9 @@ export function CredentialCell({
           <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             {label}
           </p>
-          <p className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</p>
+          {hint ? (
+            <p className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</p>
+          ) : null}
         </div>
         {value ? <CopyButton icon value={value} label={copyLabel} /> : null}
       </div>

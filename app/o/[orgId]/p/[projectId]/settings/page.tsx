@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BellIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
@@ -50,7 +51,7 @@ import {
 } from "@/lib/api";
 import { initials } from "@/lib/initials";
 import { saveProjectSecrets } from "@/lib/session";
-import { ALERT_RULES, channelLabel, ruleCopy } from "@/lib/alerts";
+import { channelLabel, ruleCopy } from "@/lib/alerts";
 import type {
   Project,
   ProjectAlerts,
@@ -84,6 +85,7 @@ export default function ProjectSettingsPage() {
   const [page, setPage] = useState(0);
   const [alerts, setAlerts] = useState<ProjectAlerts | null>(null);
   const [selectedDestinationId, setSelectedDestinationId] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   useEffect(() => {
     if (!projectId) {
@@ -171,6 +173,11 @@ export default function ProjectSettingsPage() {
 
   const ingestUrl = project?.ingestUrl ?? current.ingestUrl;
   const prefix = project?.apiKeyPrefix ?? current.apiKeyPrefix;
+  const hasDestinations = (alerts?.destinations.length ?? 0) > 0;
+  const visibleRules = alerts?.rules ?? [];
+  const enabledRuleCount = visibleRules.filter((rule) => rule.enabled).length;
+  const showPeopleSearch = members.length > PEOPLE_PAGE_SIZE;
+  const showPeoplePager = pageCount > 1;
 
   function closeSheets() {
     setSheet(null);
@@ -418,48 +425,27 @@ export default function ProjectSettingsPage() {
     <div className="animate-rise space-y-4">
       <PageHeader
         title="Settings"
-        description="Credentials, who can see this project, how to send logs, and where to ping you."
+        description="Ingest, alerts, and who can see this project."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setError(null);
-                setNested(null);
-                setSheet("setup");
-              }}
-            >
-              <CodeIcon aria-hidden="true" className="size-3.5" />
-              Setup
-            </Button>
-            {canManage ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setError(null);
-                  setNested(null);
-                  setSheet("assign");
-                }}
-              >
-                <UserPlusIcon aria-hidden="true" className="size-3.5" />
-                Assign
-              </Button>
-            ) : null}
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setError(null);
+              setNested(null);
+              setSheet("setup");
+            }}
+          >
+            <CodeIcon aria-hidden="true" className="size-3.5" />
+            Setup
+          </Button>
         }
       />
 
       <CredentialStrip columns={3}>
-        <CredentialCell
-          label="Ingest URL"
-          hint="POST logs here from your app"
-          value={ingestUrl}
-          copyLabel="Copy ingest URL"
-        />
+        <CredentialCell label="Ingest URL" value={ingestUrl} copyLabel="Copy ingest URL" />
         <CredentialCell
           label="API key"
-          hint="Send as a Bearer token with every request"
           value={apiKey}
           display={
             apiKey
@@ -478,7 +464,6 @@ export default function ProjectSettingsPage() {
         />
         <CredentialCell
           label="Project ID"
-          hint="This project's id in snippets and the API"
           value={current.projectId}
           copyLabel="Copy project ID"
         />
@@ -486,142 +471,197 @@ export default function ProjectSettingsPage() {
 
       {canManage ? (
         <section className="glass-panel overflow-hidden rounded-xl">
-          <div className="flex items-start justify-between gap-3 border-b border-hairline px-4 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">Alerts</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Ping Discord, Slack, or WhatsApp when ingest goes quiet, errors burst, latency climbs, or a check fails. Send a test after you add a destination.
+                Ping Discord, Slack, or WhatsApp.
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setError(null);
-                setNested(null);
-                setSheet("alerts");
-              }}
-            >
-              <BellIcon aria-hidden="true" className="size-3.5" />
-              Add
-            </Button>
+            {hasDestinations ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setError(null);
+                  setNested(null);
+                  setSheet("alerts");
+                }}
+              >
+                <BellIcon aria-hidden="true" className="size-3.5" />
+                Add
+              </Button>
+            ) : null}
           </div>
-          {(alerts?.destinations.length ?? 0) === 0 ? (
-            <p className="px-4 py-3 text-sm text-muted-foreground">
-              No destinations yet. Add a webhook, then keep the rules you want.
-            </p>
+          {!hasDestinations ? (
+            <EmptyState
+              compact
+              icon={BellIcon}
+              title="No destination yet"
+              description="Add a channel. You can pick when to ping after that."
+              actions={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setError(null);
+                    setNested(null);
+                    setSheet("alerts");
+                  }}
+                >
+                  Add destination
+                </Button>
+              }
+            />
           ) : (
-            <ul className="divide-y divide-hairline">
-              {alerts?.destinations.map((destination) => (
-                <li key={destination.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError(null);
-                      setNested(null);
-                      setSelectedDestinationId(destination.id);
-                      setSheet("destination");
-                    }}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-foreground">
-                        {channelLabel(destination.kind)}
-                      </span>
-                      <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
-                        {destination.urlPrefix}
-                      </span>
-                    </span>
-                    <ChevronRightIcon
-                      className="size-3.5 shrink-0 text-muted-foreground/50"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <ul className="divide-y divide-hairline border-t border-hairline">
-            {(alerts?.rules.length
-              ? alerts.rules
-              : ALERT_RULES.map((item) => ({
-                  kind: item.kind,
-                  enabled: true,
-                  threshold:
-                    item.kind === "silent_ingest"
-                      ? 10
-                      : item.kind === "latency_p95"
-                        ? 1000
-                        : item.kind === "auth_spike"
-                          ? 10
-                          : item.kind === "check_fail"
-                            ? 1
-                            : 5,
-                  lastFiredAt: null,
-                }))
-            ).map((rule) => {
-              const copy = ruleCopy(rule);
-              return (
-                <li key={rule.kind} className="flex items-center gap-3 px-4 py-3">
-                  <label className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-4 rounded border-hairline-strong"
-                      checked={rule.enabled}
-                      disabled={busy || !alerts}
-                      onChange={(event) =>
-                        void toggleRule(rule.kind, event.target.checked, rule.threshold)
-                      }
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm text-foreground">{copy.label}</span>
-                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
-                        {copy.hint}
-                      </span>
-                    </span>
-                  </label>
-                  <label className="flex shrink-0 items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={1}
-                      defaultValue={rule.threshold}
-                      key={`${rule.kind}:${rule.threshold}`}
-                      disabled={busy || !alerts}
-                      onBlur={(event) => {
-                        const next = Number(event.target.value);
-                        if (!Number.isFinite(next) || next < 1 || next === rule.threshold) {
-                          return;
-                        }
-                        void toggleRule(rule.kind, rule.enabled, next);
+            <>
+              <ul className="divide-y divide-hairline">
+                {alerts?.destinations.map((destination) => (
+                  <li key={destination.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setNested(null);
+                        setSelectedDestinationId(destination.id);
+                        setSheet("destination");
                       }}
-                      className="h-8 w-20 rounded-md border border-hairline-strong bg-card px-2 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
-                    />
-                    <span className="font-mono text-[11px] text-muted-foreground">{copy.unit}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-foreground">
+                          {channelLabel(destination.kind)}
+                        </span>
+                        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                          {destination.urlPrefix}
+                        </span>
+                      </span>
+                      <ChevronRightIcon
+                        className="size-3.5 shrink-0 text-muted-foreground/50"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="border-t border-hairline">
+                <button
+                  type="button"
+                  aria-expanded={rulesOpen}
+                  aria-controls="alert-rules"
+                  onClick={() => setRulesOpen((open) => !open)}
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">When to ping</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {enabledRuleCount} of {visibleRules.length} on
+                    </span>
+                  </span>
+                  <ChevronDownIcon
+                    className={`size-3.5 shrink-0 text-muted-foreground/50 transition-transform ${
+                      rulesOpen ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {rulesOpen ? (
+                  <ul
+                    id="alert-rules"
+                    className="divide-y divide-hairline border-t border-hairline"
+                  >
+                    {visibleRules.map((rule) => {
+                      const copy = ruleCopy(rule);
+                      return (
+                        <li key={rule.kind} className="flex items-center gap-3 px-4 py-2.5">
+                          <label className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              className="size-4 rounded border-hairline-strong"
+                              checked={rule.enabled}
+                              disabled={busy || !alerts}
+                              title={copy.hint}
+                              onChange={(event) =>
+                                void toggleRule(
+                                  rule.kind,
+                                  event.target.checked,
+                                  rule.threshold,
+                                )
+                              }
+                            />
+                            <span className="truncate text-sm text-foreground">{copy.label}</span>
+                          </label>
+                          <label className="flex shrink-0 items-center gap-1.5">
+                            <span className="sr-only">{copy.hint}</span>
+                            <input
+                              type="number"
+                              min={1}
+                              defaultValue={rule.threshold}
+                              key={`${rule.kind}:${rule.threshold}`}
+                              disabled={busy || !alerts}
+                              aria-label={`${copy.label} threshold`}
+                              onBlur={(event) => {
+                                const next = Number(event.target.value);
+                                if (
+                                  !Number.isFinite(next) ||
+                                  next < 1 ||
+                                  next === rule.threshold
+                                ) {
+                                  return;
+                                }
+                                void toggleRule(rule.kind, rule.enabled, next);
+                              }}
+                              className="h-8 w-16 rounded-md border border-hairline-strong bg-card px-2 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                            />
+                            <span className="w-10 font-mono text-[11px] text-muted-foreground">
+                              {copy.unit}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
+            </>
+          )}
         </section>
       ) : null}
 
       {canManage ? (
         <section className="glass-panel overflow-hidden rounded-xl">
-          <div className="space-y-3 border-b border-hairline px-4 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">People</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Open someone to change their role. Admins can manage this project.
+                Open someone to change their role.
               </p>
             </div>
-            <SearchField
-              compact
-              value={query}
-              onChange={setQuery}
-              placeholder="Search assigned people"
-              aria-label="Search assigned people"
-            />
+            {members.length > 0 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setError(null);
+                  setNested(null);
+                  setSheet("assign");
+                }}
+              >
+                <UserPlusIcon aria-hidden="true" className="size-3.5" />
+                Assign
+              </Button>
+            ) : null}
           </div>
+          {showPeopleSearch ? (
+            <div className="border-b border-hairline px-4 py-2.5">
+              <SearchField
+                compact
+                value={query}
+                onChange={setQuery}
+                placeholder="Search assigned people"
+                aria-label="Search assigned people"
+              />
+            </div>
+          ) : null}
           {members.length === 0 ? (
             <EmptyState
               compact
@@ -656,7 +696,7 @@ export default function ProjectSettingsPage() {
                   <button
                     type="button"
                     onClick={() => openMember(member)}
-                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none"
                   >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card font-mono text-[11px] font-semibold ring-1 ring-hairline">
                       {initials(member.name, member.email)}
@@ -681,37 +721,37 @@ export default function ProjectSettingsPage() {
               ))}
             </ul>
           )}
-          <div className="flex items-center justify-between gap-3 border-t border-hairline px-4 py-2.5">
-            <p className="font-mono text-[11px] text-muted-foreground">
-              {filteredMembers.length === 0
-                ? "0 assigned"
-                : `${rangeStart}–${rangeEnd} of ${filteredMembers.length}`}
-            </p>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Previous page"
-                disabled={safePage <= 0}
-                onClick={() => setPage((currentPage) => Math.max(0, currentPage - 1))}
-              >
-                <ChevronLeftIcon aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Next page"
-                disabled={safePage >= pageCount - 1}
-                onClick={() =>
-                  setPage((currentPage) => Math.min(pageCount - 1, currentPage + 1))
-                }
-              >
-                <ChevronRightIcon aria-hidden="true" />
-              </Button>
+          {showPeoplePager ? (
+            <div className="flex items-center justify-between gap-3 border-t border-hairline px-4 py-2.5">
+              <p className="font-mono text-[11px] text-muted-foreground">
+                {rangeStart}–{rangeEnd} of {filteredMembers.length}
+              </p>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Previous page"
+                  disabled={safePage <= 0}
+                  onClick={() => setPage((currentPage) => Math.max(0, currentPage - 1))}
+                >
+                  <ChevronLeftIcon aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Next page"
+                  disabled={safePage >= pageCount - 1}
+                  onClick={() =>
+                    setPage((currentPage) => Math.min(pageCount - 1, currentPage + 1))
+                  }
+                >
+                  <ChevronRightIcon aria-hidden="true" />
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : null}
         </section>
       ) : (
         <p className="text-sm text-muted-foreground">
