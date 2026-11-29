@@ -14,7 +14,13 @@ import {
   SideSheet,
 } from "@/components/ui/side-sheet";
 import { initials } from "@/lib/initials";
-import type { OrgMember, ProjectMember, ProjectRole } from "@/lib/types";
+import { formatRelative } from "@/lib/time";
+import type {
+  OrgMember,
+  ProjectMember,
+  ProjectRole,
+  ReadKeyInfo,
+} from "@/lib/types";
 
 export const PROJECT_ROLES: { id: ProjectRole; label: string; hint: string }[] = [
   {
@@ -104,6 +110,112 @@ export function IngestKeySheet({
             Rotate key
           </Button>
         ) : null}
+      </SheetFooter>
+    </SideSheet>
+  );
+}
+
+export function ReadKeySheet({
+  newKey,
+  info,
+  organizationId,
+  projectId,
+  apiUrl,
+  busy,
+  error,
+  nestedOpen,
+  onClose,
+  onCreate,
+  onReplace,
+  onRevoke,
+}: {
+  newKey: string;
+  info: ReadKeyInfo | null;
+  organizationId: string;
+  projectId: string;
+  apiUrl: string;
+  busy: boolean;
+  error: string | null;
+  nestedOpen: boolean;
+  onClose: () => void;
+  onCreate: () => void;
+  onReplace: () => void;
+  onRevoke: () => void;
+}) {
+  const example = `curl -H "Authorization: Bearer ${newKey || "ltr_..."}" \\
+  "${apiUrl}/organizations/${organizationId}/projects/${projectId}/logs?level=error"`;
+  return (
+    <SideSheet label="Read key" onClose={onClose} captureEscape={!nestedOpen}>
+      <SheetHeader
+        eyebrow="Read access"
+        title="Read key"
+        description="Lets a tool read this project's logs and stats. It can't send logs, change settings, or see other projects."
+        onClose={onClose}
+      />
+      <SheetBody>
+        {error ? <ErrorBanner message={error} /> : null}
+        {newKey ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                New key
+              </p>
+              <CopyButton value={newKey} />
+            </div>
+            <SecretBlock value={newKey} masked={false} />
+            <p className="text-sm leading-6 text-muted-foreground">
+              Copy it now. ProdTruth stores only a hash, so this is the only time it is shown.
+            </p>
+          </div>
+        ) : info ? (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dt className="text-muted-foreground">Key</dt>
+            <dd className="font-mono text-[12px] text-foreground">{info.prefix}...</dd>
+            <dt className="text-muted-foreground">Created</dt>
+            <dd className="text-foreground">{formatRelative(info.createdAt)}</dd>
+            <dt className="text-muted-foreground">Last used</dt>
+            <dd className="text-foreground">
+              {info.lastUsedAt ? formatRelative(info.lastUsedAt) : "Never"}
+            </dd>
+          </dl>
+        ) : (
+          <p className="text-sm leading-6 text-muted-foreground">
+            No read key yet. Create one for CI, code review bots, or scripts that need to look at
+            production errors. Each project has at most one; replacing it stops the old one.
+          </p>
+        )}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              Example
+            </p>
+            {newKey ? <CopyButton value={example} /> : null}
+          </div>
+          <pre className="overflow-x-auto rounded-lg border border-hairline bg-muted/30 p-3 font-mono text-[11.5px] leading-5 text-muted-foreground">
+            {example}
+          </pre>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Works for <span className="font-mono">/logs</span>,{" "}
+            <span className="font-mono">/logs/:id</span> and{" "}
+            <span className="font-mono">/stats</span>.
+          </p>
+        </div>
+      </SheetBody>
+      <SheetFooter>
+        {info || newKey ? (
+          <>
+            <Button size="sm" variant="outline" className="flex-1" disabled={busy} onClick={onReplace}>
+              Replace key
+            </Button>
+            <Button size="sm" variant="destructive" className="flex-1" disabled={busy} onClick={onRevoke}>
+              Revoke
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" className="flex-1" disabled={busy} onClick={onCreate}>
+            {busy ? "Creating..." : "Create read key"}
+          </Button>
+        )}
       </SheetFooter>
     </SideSheet>
   );

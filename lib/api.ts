@@ -15,7 +15,7 @@ import type {
   DeployScan,
 } from "./types";
 
-const API_URL = (
+export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"
 ).replace(/\/$/, "");
 
@@ -249,6 +249,28 @@ export function rotateProjectKey(
       method: "POST",
       token,
     },
+  );
+}
+
+export function createReadKey(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/read-key`,
+    { method: "POST", token },
+  );
+}
+
+export function revokeReadKey(
+  organizationId: string,
+  projectId: string,
+  token: string,
+) {
+  return request<Project>(
+    `/organizations/${organizationId}/projects/${projectId}/read-key`,
+    { method: "DELETE", token },
   );
 }
 

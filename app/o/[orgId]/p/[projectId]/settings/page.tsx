@@ -7,6 +7,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
+  EyeIcon,
   UserPlusIcon,
 } from "lucide-react";
 import { ErrorBanner } from "@/components/error-banner";
@@ -20,6 +21,7 @@ import {
   AssignedMemberSheet,
   AssignSheet,
   IngestKeySheet,
+  ReadKeySheet,
   SetupSheet,
 } from "@/components/project-settings-sheets";
 import { ConfirmSheet } from "@/components/team-sheets";
@@ -40,17 +42,21 @@ import {
   ApiError,
   assignProjectMember,
   createAlertDestination,
+  createReadKey,
   getProject,
   getProjectAlerts,
   removeAlertDestination,
   testAlertDestination,
   removeProjectMember,
+  revokeReadKey,
   rotateProjectKey,
   updateAlertRule,
   updateProjectMember,
 } from "@/lib/api";
 import { initials } from "@/lib/initials";
 import { saveProjectSecrets } from "@/lib/session";
+import { formatRelative } from "@/lib/time";
+import { API_URL } from "@/lib/api";
 import { channelLabel, ruleCopy } from "@/lib/alerts";
 import type {
   Project,
@@ -61,8 +67,22 @@ import type {
 
 const PEOPLE_PAGE_SIZE = 8;
 
-type SheetKind = "key" | "assign" | "member" | "setup" | "alerts" | "destination" | null;
-type NestedKind = "rotate" | "unassign" | "remove-alert" | null;
+type SheetKind =
+  | "key"
+  | "read-key"
+  | "assign"
+  | "member"
+  | "setup"
+  | "alerts"
+  | "destination"
+  | null;
+type NestedKind =
+  | "rotate"
+  | "unassign"
+  | "remove-alert"
+  | "replace-read-key"
+  | "revoke-read-key"
+  | null;
 
 export default function ProjectSettingsPage() {
   const session = useOrgSession();
@@ -86,6 +106,8 @@ export default function ProjectSettingsPage() {
   const [alerts, setAlerts] = useState<ProjectAlerts | null>(null);
   const [selectedDestinationId, setSelectedDestinationId] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  // Shown once after creation; never stored in the browser.
+  const [newReadKey, setNewReadKey] = useState("");
 
   useEffect(() => {
     if (!projectId) {
@@ -180,6 +202,7 @@ export default function ProjectSettingsPage() {
   const showPeoplePager = pageCount > 1;
 
   function closeSheets() {
+    setNewReadKey("");
     setSheet(null);
     setNested(null);
     setSelectedUserId(null);
@@ -229,6 +252,42 @@ export default function ProjectSettingsPage() {
       setNested(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not rotate the API key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeReadKey() {
+    if (!projectId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await createReadKey(session.organizationId, projectId, session.dashboardToken);
+      setNewReadKey(next.newReadKey ?? "");
+      setProject({ ...next, newReadKey: undefined });
+      setNested(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not create a read key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function dropReadKey() {
+    if (!projectId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await revokeReadKey(session.organizationId, projectId, session.dashboardToken);
+      setProject(next);
+      setNewReadKey("");
+      setNested(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not revoke the read key.");
     } finally {
       setBusy(false);
     }
@@ -468,6 +527,40 @@ export default function ProjectSettingsPage() {
           copyLabel="Copy project ID"
         />
       </CredentialStrip>
+
+      {canManage ? (
+        <section className="glass-panel overflow-hidden rounded-xl">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setNested(null);
+              setSheet("read-key");
+            }}
+            className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+          >
+            <EyeIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-foreground">Read key</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                {project?.readKey
+                  ? `${project.readKey.prefix}... · ${
+                      project.readKey.lastUsedAt
+                        ? `used ${formatRelative(project.readKey.lastUsedAt)}`
+                        : "never used"
+                    }`
+                  : "Let CI or a review bot read logs and stats, without signing in."}
+              </span>
+            </span>
+            {project?.readKey ? (
+              <Badge variant="secondary">Active</Badge>
+            ) : (
+              <span className="text-xs font-medium text-foreground">Create</span>
+            )}
+            <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+          </button>
+        </section>
+      ) : null}
 
       {canManage ? (
         <section className="glass-panel overflow-hidden rounded-xl">
@@ -775,6 +868,61 @@ export default function ProjectSettingsPage() {
             setError(null);
             setNested("rotate");
           }}
+        />
+      ) : null}
+
+      {sheet === "read-key" ? (
+        <ReadKeySheet
+          newKey={newReadKey}
+          info={project?.readKey ?? null}
+          organizationId={session.organizationId}
+          projectId={projectId}
+          apiUrl={API_URL}
+          busy={busy}
+          error={nested ? null : error}
+          nestedOpen={nested === "replace-read-key" || nested === "revoke-read-key"}
+          onClose={closeSheets}
+          onCreate={() => void makeReadKey()}
+          onReplace={() => {
+            setError(null);
+            setNested("replace-read-key");
+          }}
+          onRevoke={() => {
+            setError(null);
+            setNested("revoke-read-key");
+          }}
+        />
+      ) : null}
+
+      {nested === "replace-read-key" ? (
+        <ConfirmSheet
+          eyebrow="Read key"
+          title="Replace the read key?"
+          description="The current key stops working immediately. Update anything that uses it, such as CI secrets, with the new one."
+          confirmLabel="Replace key"
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null);
+            setNested(null);
+          }}
+          onConfirm={() => void makeReadKey()}
+        />
+      ) : null}
+
+      {nested === "revoke-read-key" ? (
+        <ConfirmSheet
+          eyebrow="Read key"
+          title="Revoke the read key?"
+          description="Tools using it lose access to logs and stats right away. You can create a new key later."
+          confirmLabel="Revoke key"
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null);
+            setNested(null);
+          }}
+          onConfirm={() => void dropReadKey()}
         />
       ) : null}
 

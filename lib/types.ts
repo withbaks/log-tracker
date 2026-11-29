@@ -42,16 +42,26 @@ export type ProjectMember = {
   role: ProjectRole;
 };
 
+export type ReadKeyInfo = {
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+
 export type Project = {
   id: string;
   organizationId: string;
   name: string;
   ingestUrl: string;
   apiKeyPrefix: string;
+  /** Read-only key for tools like CI. Only its prefix is ever returned after creation. */
+  readKey?: ReadKeyInfo | null;
   lastLogAt: string | null;
   logCount: number;
   createdAt: string;
   apiKey?: string;
+  /** Present once, right after a read key is created or replaced. */
+  newReadKey?: string;
   members?: ProjectMember[];
 };
 
